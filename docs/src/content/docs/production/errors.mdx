@@ -40,7 +40,9 @@ These originate inside the SDK before any HTTP call (or in response to a network
 Returned by the Poli Page API. Uppercase, snake-case. The SDK forwards the code verbatim.
 
 <ErrorTable errors={[
-  { code: 'INVALID_API_KEY', when: 'The API key is malformed or revoked.', recovery: 'Create a new key in the dashboard.' },
+  { code: 'INVALID_API_KEY', when: 'The API key is malformed, revoked, or belongs to a deleted environment or a disabled or deleted service account (401).', recovery: 'Create a new key in the dashboard.' },
+  { code: 'API_KEY_EXPIRED', when: 'The key\'s expiry has passed (401).', recovery: 'Not retried: create a new key in the dashboard and update `POLI_PAGE_API_KEY`.' },
+  { code: 'PROJECT_OUT_OF_SCOPE', when: 'The key is restricted to other projects than the one rendered (403). Distinct from the playground\'s `400 PROJECT_NOT_ALLOWED`.', recovery: 'Not retried: use a key that includes the project.' },
   { code: 'MISSING_API_KEY', when: 'No API key was provided in the request.', recovery: 'Check the constructor was called with `api_key`.' },
   { code: 'PROJECT_NOT_FOUND', when: 'No project with this slug exists in the organization.', recovery: 'Check the `project` slug.' },
   { code: 'PROJECT_NOT_IN_ENVIRONMENT', when: 'The project was never published to the key\'s environment, or was removed from it.', recovery: 'Publish the project to the environment of the key you render with.' },
