@@ -9,6 +9,16 @@ a breaking change bumps the minor version.
 
 ## [Unreleased]
 
+### Added
+
+- Error codes `API_KEY_EXPIRED` (401, the key's expiry has passed) and `PROJECT_OUT_OF_SCOPE`
+  (403, the key is restricted to other projects than the one rendered), exposed as
+  `error_codes.API_KEY_EXPIRED` and `error_codes.PROJECT_OUT_OF_SCOPE`. Neither is retried.
+
+### Changed
+
+- CI pins the API contract `v0.17.0` (API keys redesign).
+
 ## [0.15.0] - 2026-11-17
 
 Conformance with the Poli Page API contract v0.15.0

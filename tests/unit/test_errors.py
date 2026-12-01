@@ -62,6 +62,13 @@ class TestIsAuthError:
     def test_true_for_401(self) -> None:
         assert AuthenticationError("m", code="INVALID_API_KEY", status=401).is_auth_error()
 
+    def test_true_for_expired_key_401(self) -> None:
+        assert AuthenticationError("m", code="API_KEY_EXPIRED", status=401).is_auth_error()
+
+    def test_true_for_project_out_of_scope_403(self) -> None:
+        err = PermissionDeniedError("m", code="PROJECT_OUT_OF_SCOPE", status=403)
+        assert err.is_auth_error()
+
     def test_true_for_403(self) -> None:
         assert PermissionDeniedError("m", code="FORBIDDEN", status=403).is_auth_error()
 
@@ -291,6 +298,23 @@ class TestClassify:
         assert err.code == "SOMETHING"
         assert err.message == "msg"
 
+    @pytest.mark.parametrize(
+        ("status", "code", "expected_cls"),
+        [
+            (401, "API_KEY_EXPIRED", AuthenticationError),
+            (403, "PROJECT_OUT_OF_SCOPE", PermissionDeniedError),
+        ],
+    )
+    def test_api_keys_codes_keep_their_category_and_are_not_retried(
+        self, status: int, code: str, expected_cls: type[APIStatusError]
+    ) -> None:
+        err = classify(status=status, code=code, message="msg", request_id="r")
+        assert type(err) is expected_cls
+        assert err.status == status
+        assert err.code == code
+        assert err.is_auth_error()
+        assert err.is_retryable() is False
+
     def test_falls_back_to_api_status_error_for_unmapped_4xx(self) -> None:
         # 418 isn't in the explicit map; should still classify as a status error.
         err = classify(status=418, code="IM_A_TEAPOT", message="msg", request_id="r")
@@ -300,7 +324,7 @@ class TestClassify:
 
 
 class TestErrorCodes:
-    # The 32 API codes of the environments contract, each exposed as a constant
+    # The 34 API codes of the environments contract, each exposed as a constant
     # whose value is its own name.
     API_CODES: frozenset[str] = frozenset(
         {
@@ -338,11 +362,14 @@ class TestErrorCodes:
             "RENDER_BODY_TOO_LARGE",
             "DOCUMENT_TOO_LARGE",
             "RENDER_TIMEOUT",
+            # Added with the API keys redesign (API v0.17.0).
+            "API_KEY_EXPIRED",
+            "PROJECT_OUT_OF_SCOPE",
         }
     )
 
     def test_known_api_codes_exposed(self) -> None:
-        assert len(self.API_CODES) == 32
+        assert len(self.API_CODES) == 34
         for code in self.API_CODES:
             assert getattr(error_codes, code) == code
 
