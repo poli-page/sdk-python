@@ -9,6 +9,8 @@ a breaking change bumps the minor version.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-01
+
 ### Added
 
 - Error codes `API_KEY_EXPIRED` (401, the key's expiry has passed) and `PROJECT_OUT_OF_SCOPE`
