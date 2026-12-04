@@ -14,6 +14,10 @@ a breaking change bumps the minor version.
 - Known API codes `PROJECT_ROLE_REQUIRED` and `PROJECT_ACCESS_REQUIRES_PRO` (403, not retried) in
   `poli_page.error_codes`. They raise `PermissionDeniedError`, like `PROJECT_OUT_OF_SCOPE`.
 
+### Changed
+
+- CI and release workflows pin the API contract v0.18.0.
+
 ## [0.17.0] - 2026-12-01
 
 ### Added
