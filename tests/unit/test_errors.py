@@ -69,6 +69,10 @@ class TestIsAuthError:
         err = PermissionDeniedError("m", code="PROJECT_OUT_OF_SCOPE", status=403)
         assert err.is_auth_error()
 
+    @pytest.mark.parametrize("code", ["PROJECT_ROLE_REQUIRED", "PROJECT_ACCESS_REQUIRES_PRO"])
+    def test_true_for_project_access_403(self, code: str) -> None:
+        assert PermissionDeniedError("m", code=code, status=403).is_auth_error()
+
     def test_true_for_403(self) -> None:
         assert PermissionDeniedError("m", code="FORBIDDEN", status=403).is_auth_error()
 
@@ -303,6 +307,8 @@ class TestClassify:
         [
             (401, "API_KEY_EXPIRED", AuthenticationError),
             (403, "PROJECT_OUT_OF_SCOPE", PermissionDeniedError),
+            (403, "PROJECT_ROLE_REQUIRED", PermissionDeniedError),
+            (403, "PROJECT_ACCESS_REQUIRES_PRO", PermissionDeniedError),
         ],
     )
     def test_api_keys_codes_keep_their_category_and_are_not_retried(
@@ -324,7 +330,7 @@ class TestClassify:
 
 
 class TestErrorCodes:
-    # The 34 API codes of the environments contract, each exposed as a constant
+    # The 36 API codes of the environments contract, each exposed as a constant
     # whose value is its own name.
     API_CODES: frozenset[str] = frozenset(
         {
@@ -365,11 +371,14 @@ class TestErrorCodes:
             # Added with the API keys redesign (API v0.17.0).
             "API_KEY_EXPIRED",
             "PROJECT_OUT_OF_SCOPE",
+            # Added with project-level access (API v0.18.0).
+            "PROJECT_ROLE_REQUIRED",
+            "PROJECT_ACCESS_REQUIRES_PRO",
         }
     )
 
     def test_known_api_codes_exposed(self) -> None:
-        assert len(self.API_CODES) == 34
+        assert len(self.API_CODES) == 36
         for code in self.API_CODES:
             assert getattr(error_codes, code) == code
 
