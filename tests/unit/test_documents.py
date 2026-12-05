@@ -713,13 +713,13 @@ class TestDocumentsVerifyFile:
         route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json=SAMPLE_MATCHES))
         fifo = tmp_path / "pipe"
         os.mkfifo(fifo)
-        outcome: list[BaseException | None] = []
+        outcome: list[Exception | None] = []
 
         def attempt() -> None:
             try:
                 client.documents.verify_file(fifo)
                 outcome.append(None)
-            except BaseException as exc:
+            except Exception as exc:
                 outcome.append(exc)
 
         worker = threading.Thread(target=attempt, daemon=True)
