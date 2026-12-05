@@ -37,6 +37,7 @@ MESSAGE_DOWNLOAD_FAILED_NETWORK = "Failed to download PDF: network error"
 MESSAGE_DOWNLOAD_FAILED_TIMEOUT = "Failed to download PDF: timeout"
 MESSAGE_INVALID_RESPONSE = "Invalid response: HTTP {status} body is not JSON"
 MESSAGE_IO_ERROR = "Failed to write PDF: {reason}"
+MESSAGE_IO_READ_ERROR = "Failed to read file: {reason}"
 MESSAGE_PROJECT_REQUIRED = "project is required"
 
 # Headers ---------------------------------------------------------------
@@ -57,6 +58,7 @@ CONTENT_TYPE_JSON = "application/json"
 # API paths -------------------------------------------------------------
 
 PATH_RENDER = "/v1/render"
+PATH_INTEGRITY_VERIFY = "/v1/integrity/verify"
 
 
 def path_document(document_id: str) -> str:
@@ -65,6 +67,10 @@ def path_document(document_id: str) -> str:
 
 def path_document_preview(document_id: str) -> str:
     return f"/v1/documents/{quote(document_id, safe='')}/preview"
+
+
+def path_document_proof(document_id: str) -> str:
+    return f"/v1/documents/{quote(document_id, safe='')}/proof"
 
 
 def path_document_thumbnails(document_id: str) -> str:

@@ -330,7 +330,7 @@ class TestClassify:
 
 
 class TestErrorCodes:
-    # The 36 API codes of the environments contract, each exposed as a constant
+    # The 38 API codes of the environments contract, each exposed as a constant
     # whose value is its own name.
     API_CODES: frozenset[str] = frozenset(
         {
@@ -374,11 +374,14 @@ class TestErrorCodes:
             # Added with project-level access (API v0.18.0).
             "PROJECT_ROLE_REQUIRED",
             "PROJECT_ACCESS_REQUIRES_PRO",
+            # Added with the document integrity proof (API v0.19.0).
+            "PROOF_NOT_AVAILABLE",
+            "PROOF_SIGNING_UNAVAILABLE",
         }
     )
 
     def test_known_api_codes_exposed(self) -> None:
-        assert len(self.API_CODES) == 36
+        assert len(self.API_CODES) == 38
         for code in self.API_CODES:
             assert getattr(error_codes, code) == code
 

@@ -9,6 +9,25 @@ a breaking change bumps the minor version.
 
 ## [Unreleased]
 
+### Added
+
+- `sha256` on `DocumentDescriptor` and `AsyncDocumentDescriptor`: the SHA-256 of the PDF, `None`
+  when the API does not send it (an API older than 0.19).
+- `documents.proof(id)`: the proof of a document's generation and its JWS, as `DocumentProofResult`
+  (with `DocumentProof`, `DocumentProofDocument`, `DocumentProofHashes`). The SDK does not verify
+  the signature.
+- `documents.verify(sha256)`, `documents.verify_bytes(data)` and `documents.verify_file(path)`: the
+  stored documents whose PDF has a hash, as `VerifyResult` (with `IntegrityMatch`). The two helpers
+  hash locally and never upload the file. `verify_file` reads regular files only, in chunks; a file
+  that cannot be read raises `PoliPageError` with `code='io_error'` and no request is sent. All of
+  them exist on `PoliPage` and `AsyncPoliPage`.
+- Known API codes `PROOF_NOT_AVAILABLE` (404, not retried) and `PROOF_SIGNING_UNAVAILABLE` (503,
+  retried like any 5xx) in `poli_page.error_codes`.
+
+### Changed
+
+- CI and release workflows pin the API contract `v0.19.0-dev.2`. A release needs the stable `v0.19.0` pin.
+
 ## [0.18.0] - 2026-12-04
 
 ### Added

@@ -103,3 +103,31 @@ async def test_async_documents_round_trip(
             await client.documents.get(created.document_id)
         assert excinfo.value.status == 410
         assert excinfo.value.code == "DOCUMENT_GONE"
+
+
+async def test_async_document_integrity_round_trip(
+    api_key: str,
+    base_url: str,
+    test_project: str,
+    test_template: str,
+) -> None:
+    async with AsyncPoliPage(api_key=api_key, base_url=base_url) as client:
+        created = await client.render.document(
+            {
+                "project": test_project,
+                "template": test_template,
+                "data": {"id": "async-integrity"},
+            }
+        )
+
+        result = await client.documents.proof(created.document_id)
+        assert created.sha256 is not None
+        assert result.proof.hashes.pdf_sha256 == created.sha256
+        assert result.proof.document.id == created.document_id
+        assert len(result.jws.split(".")) == 3
+
+        pdf = await created.download_pdf()
+        verified = await client.documents.verify_bytes(pdf)
+        assert created.document_id in [match.document_id for match in verified.matches]
+
+        assert (await client.documents.verify("0" * 64)).matches == []
