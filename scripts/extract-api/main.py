@@ -85,6 +85,34 @@ METHODS: list[dict[str, str]] = [
         "example": "documents_delete.py",
     },
     {
+        "slug": "documents-proof",
+        "name": "documents.proof",
+        "class": "DocumentsSync",
+        "func": "proof",
+        "example": "documents_proof.py",
+    },
+    {
+        "slug": "documents-verify",
+        "name": "documents.verify",
+        "class": "DocumentsSync",
+        "func": "verify",
+        "example": "documents_verify.py",
+    },
+    {
+        "slug": "documents-verify-bytes",
+        "name": "documents.verify_bytes",
+        "class": "DocumentsSync",
+        "func": "verify_bytes",
+        "example": "documents_verify.py",
+    },
+    {
+        "slug": "documents-verify-file",
+        "name": "documents.verify_file",
+        "class": "DocumentsSync",
+        "func": "verify_file",
+        "example": "documents_verify.py",
+    },
+    {
         "slug": "render-to-file",
         "name": "render_to_file",
         "module": "fs",
@@ -102,6 +130,12 @@ PUBLIC_TYPES = [
     "AsyncDocumentDescriptor",
     "Thumbnail",
     "ThumbnailOptions",
+    "DocumentProofResult",
+    "DocumentProof",
+    "DocumentProofDocument",
+    "DocumentProofHashes",
+    "VerifyResult",
+    "IntegrityMatch",
     "PageFormat",
     "Orientation",
     "Environment",
@@ -146,6 +180,13 @@ _DOCUMENT_READ_ERRORS: list[dict[str, str]] = [
     {"code": "INTERNAL_ERROR", "when": "The API returned 5xx. Retryable."},
 ]
 
+_VERIFY_ERRORS: list[dict[str, str]] = [
+    {"code": "VALIDATION_ERROR", "when": "The hash is not 64 lowercase hex characters. The SDK sends it as given."},
+    {"code": "INVALID_API_KEY", "when": "The API key is malformed or revoked."},
+    {"code": "INTERNAL_ERROR", "when": "The API returned 5xx. Retryable."},
+    {"code": "invalid_response", "when": "The API answered 2xx with a body that is not JSON. Never retried."},
+]
+
 METHOD_ERRORS: dict[str, list[dict[str, str]]] = {
     "render-pdf": [*_RENDER_ERRORS, _DOWNLOAD_FAILED],
     "render-pdf-stream": [*_RENDER_ERRORS, _DOWNLOAD_FAILED],
@@ -164,6 +205,21 @@ METHOD_ERRORS: dict[str, list[dict[str, str]]] = {
         {"code": "ENVIRONMENT_PROTECTED", "when": "The environment is protected and the key's role is not owner or admin."},
         {"code": "INVALID_API_KEY", "when": "The API key is malformed or revoked."},
         {"code": "INTERNAL_ERROR", "when": "The API returned 5xx. Retryable."},
+    ],
+    "documents-proof": [
+        {"code": "DOCUMENT_NOT_FOUND", "when": "No stored document matches the supplied id."},
+        {"code": "PROOF_NOT_AVAILABLE", "when": "The document has no recorded hash (404). Not retried."},
+        {"code": "FORBIDDEN", "when": "The document belongs to another organization or another environment than the key's."},
+        {"code": "INVALID_API_KEY", "when": "The API key is malformed or revoked."},
+        {"code": "PROOF_SIGNING_UNAVAILABLE", "when": "The proof cannot be signed right now (503). Retryable."},
+        {"code": "INTERNAL_ERROR", "when": "The API returned 5xx. Retryable."},
+        {"code": "invalid_response", "when": "The API answered 2xx with a body that is not JSON. Never retried."},
+    ],
+    "documents-verify": _VERIFY_ERRORS,
+    "documents-verify-bytes": _VERIFY_ERRORS,
+    "documents-verify-file": [
+        {"code": "io_error", "when": "The file is missing, unreadable, or not a regular file (`Failed to read file: <path>: <reason>`). No request is sent."},
+        *_VERIFY_ERRORS,
     ],
     "render-to-file": [*_RENDER_ERRORS, _DOWNLOAD_FAILED],
 }
@@ -360,6 +416,10 @@ def _params_for_method(spec: dict[str, str], func_info: FunctionInfo) -> list[di
             "options": "Optional thumbnail options — `width`, `format` (`jpeg`, `png` or `webp`), `quality`, `pages`. Unset options take the API's defaults.",
         },
         "documents-delete": {"id": "The `document_id` of the stored document to delete."},
+        "documents-proof": {"id": "The `document_id` of the stored document. A deleted or expired document is answered too."},
+        "documents-verify": {"sha256": "SHA-256 of the PDF, 64 lowercase hex characters. Sent as given; the API validates it."},
+        "documents-verify-bytes": {"data": "The bytes of the PDF. Hashed locally with SHA-256, never uploaded."},
+        "documents-verify-file": {"path": "Path of the PDF. Read in chunks, hashed locally with SHA-256, never uploaded. Regular files only."},
         "render-to-file": {
             "client": "A `PoliPage` instance.",
             "input": "Render input. Same shape as `render.pdf`.",
@@ -430,6 +490,10 @@ def _returns_for(slug: str, func_info: FunctionInfo) -> str:
         "documents-preview": "a `DocumentPreviewResult` with `html` and `page_count`.",
         "documents-thumbnails": "a list of `Thumbnail` objects in page order, base64-encoded.",
         "documents-delete": "`None`. The PDF is purged; metadata is retained for audit.",
+        "documents-proof": "a `DocumentProofResult`: the `proof` and the same payload signed as a compact `jws`.",
+        "documents-verify": "a `VerifyResult`: the `matches`, newest first (empty when no document has this hash).",
+        "documents-verify-bytes": "a `VerifyResult`, as `documents.verify`, for the SHA-256 of `data`.",
+        "documents-verify-file": "a `VerifyResult`, as `documents.verify`, for the SHA-256 of the file.",
         "render-to-file": "`None`. The PDF is streamed to disk at `path`.",
     }
     return f"`{ret}` — {descriptions.get(slug, '')}"
@@ -611,7 +675,7 @@ def _errors_mdx() -> str:
 
         ## SDK-internal
 
-        <ErrorTable errors={[{"code":"invalid_options","when":"Constructor arguments are missing or malformed (`apiKey is required`)."},{"code":"network_error","when":"TCP/TLS-level failure reaching the API (`Network request failed`; the httpx exception is the `__cause__`). Retryable."},{"code":"timeout","when":"The request did not complete within `timeout` (`Request timed out after <ms>ms`). Retryable."},{"code":"DOWNLOAD_FAILED","when":"The S3 second-hop download failed: `Failed to download PDF: HTTP <status>` with the storage `status`, or `Failed to download PDF: network error` without one. Never retryable, whatever the storage status."}]} />
+        <ErrorTable errors={[{"code":"invalid_options","when":"Constructor arguments are missing or malformed (`apiKey is required`)."},{"code":"network_error","when":"TCP/TLS-level failure reaching the API (`Network request failed`; the httpx exception is the `__cause__`). Retryable."},{"code":"timeout","when":"The request did not complete within `timeout` (`Request timed out after <ms>ms`). Retryable."},{"code":"DOWNLOAD_FAILED","when":"The S3 second-hop download failed: `Failed to download PDF: HTTP <status>` with the storage `status`, or `Failed to download PDF: network error` without one. Never retryable, whatever the storage status."},{"code":"io_error","when":"A file cannot be written (`render_to_file`: `Failed to write PDF: <path>: <reason>`) or read (`documents.verify_file`: `Failed to read file: <path>: <reason>`, also for a path that is not a regular file; no request is sent). The `OSError` is the `__cause__`. Never retryable."}]} />
 
         ## Authentication
 
@@ -623,7 +687,7 @@ def _errors_mdx() -> str:
 
         ## Not found
 
-        <ErrorTable errors={[{"code":"NOT_FOUND","when":"Generic not found, for example a removed route."},{"code":"PROJECT_NOT_FOUND","when":"No project with this slug in the organization."},{"code":"PROJECT_NOT_IN_ENVIRONMENT","when":"The project was never published in the key's environment, or was removed from it."},{"code":"TEMPLATE_NOT_FOUND","when":"The template is not in the project's copy published in the key's environment."},{"code":"DOCUMENT_NOT_FOUND","when":"No stored document matches the supplied id."},{"code":"DOCUMENT_GONE","when":"The document was deleted, or is a sandbox document older than 30 days (410)."}]} />
+        <ErrorTable errors={[{"code":"NOT_FOUND","when":"Generic not found, for example a removed route."},{"code":"PROJECT_NOT_FOUND","when":"No project with this slug in the organization."},{"code":"PROJECT_NOT_IN_ENVIRONMENT","when":"The project was never published in the key's environment, or was removed from it."},{"code":"TEMPLATE_NOT_FOUND","when":"The template is not in the project's copy published in the key's environment."},{"code":"DOCUMENT_NOT_FOUND","when":"No stored document matches the supplied id."},{"code":"DOCUMENT_GONE","when":"The document was deleted, or is a sandbox document older than 30 days (410)."},{"code":"PROOF_NOT_AVAILABLE","when":"documents.proof on a document with no recorded hash (404). Not retried."}]} />
 
         ## Validation
 
@@ -635,7 +699,7 @@ def _errors_mdx() -> str:
 
         ## Server
 
-        <ErrorTable errors={[{"code":"INTERNAL_ERROR","when":"Unexpected server error, or an error answer whose body is not JSON (message `HTTP <status>`, real status kept). Retryable."},{"code":"STORAGE_ACCESS_DENIED","when":"The organization's own storage bucket refuses access (502). Not retryable: restore the bucket role, then call again."},{"code":"PUBLISH_IN_PROGRESS","when":"The project is being published into this environment (503 with `Retry-After`). Retryable."},{"code":"RENDER_TIMEOUT","when":"The engine's time budget expired (504). Retryable."}]} />
+        <ErrorTable errors={[{"code":"INTERNAL_ERROR","when":"Unexpected server error, or an error answer whose body is not JSON (message `HTTP <status>`, real status kept). Retryable."},{"code":"STORAGE_ACCESS_DENIED","when":"The organization's own storage bucket refuses access (502). Not retryable: restore the bucket role, then call again."},{"code":"PUBLISH_IN_PROGRESS","when":"The project is being published into this environment (503 with `Retry-After`). Retryable."},{"code":"PROOF_SIGNING_UNAVAILABLE","when":"documents.proof cannot sign the proof right now (503). Retryable."},{"code":"RENDER_TIMEOUT","when":"The engine's time budget expired (504). Retryable."}]} />
         """
     )
 

@@ -144,6 +144,8 @@ def _descriptor_init_kwargs(raw: dict[str, Any]) -> dict[str, Any]:
         "locale": cast("str | None", snake.get("locale")),
         "page_count": cast(int, snake["page_count"]),
         "size_bytes": cast(int, snake["size_bytes"]),
+        # An API older than 0.19 does not send `sha256`.
+        "sha256": cast("str | None", snake.get("sha256")),
         "created_at": cast(str, snake["created_at"]),
         "metadata": cast(RenderMetadata, snake.get("metadata") or {}),
         "presigned_pdf_url": cast(str, snake["presigned_pdf_url"]),

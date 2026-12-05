@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
+import os
+import sys
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -11,9 +18,14 @@ import respx
 from poli_page import (
     AsyncDocumentDescriptor,
     AsyncPoliPage,
+    BadRequestError,
     DocumentPreviewResult,
+    DocumentProofResult,
+    IntegrityMatch,
     NotFoundError,
+    PoliPageError,
     Thumbnail,
+    VerifyResult,
 )
 
 TEST_BASE_URL = "https://test.example"
@@ -54,6 +66,12 @@ def _no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr("poli_page._async_client.async_sleep_at_least", _noop)
+
+
+@pytest.fixture
+async def client() -> AsyncIterator[AsyncPoliPage]:
+    async with AsyncPoliPage(api_key="pp_sandbox_abc", base_url=TEST_BASE_URL) as c:
+        yield c
 
 
 class TestDocumentsGet:
@@ -201,3 +219,373 @@ class TestDocumentsDelete:
                 await client.documents.delete("missing")
         assert excinfo.value.status == 404
         assert excinfo.value.code == "DOCUMENT_NOT_FOUND"
+
+
+# ---------------------------------------------------------------------------
+# Document integrity (sdk-specification.md §7.7, §7.8)
+# ---------------------------------------------------------------------------
+
+SHA256_ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+SHA256_EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+VERIFY_URL = f"{TEST_BASE_URL}/v1/integrity/verify"
+
+SAMPLE_MATCHES: dict[str, Any] = {
+    "matches": [
+        {
+            "documentId": "doc_abc123",
+            "projectSlug": "billing",
+            "templateSlug": "invoice",
+            "environment": "sandbox",
+            "createdAt": "2026-04-30T19:45:22Z",
+            "state": "available",
+        },
+        {
+            "documentId": "doc_old",
+            "projectSlug": None,
+            "templateSlug": None,
+            "environment": "sandbox",
+            "createdAt": "2026-03-01T10:00:00Z",
+            "state": "deleted",
+        },
+    ]
+}
+
+SAMPLE_PROOF: dict[str, Any] = {
+    "proof": {
+        "iss": "https://api.poli.page",
+        "iat": 1796380000,
+        "type": "poli-page.document-proof",
+        "version": 1,
+        "document": {
+            "id": "doc_abc123",
+            "organizationId": "org_xyz",
+            "projectId": "proj_42",
+            "projectSlug": "billing",
+            "templateSlug": "invoice",
+            "environment": "sandbox",
+            "createdAt": "2026-04-30T19:45:22Z",
+            "pageCount": 2,
+            "sizeBytes": 38421,
+            "format": "A4",
+            "state": "available",
+        },
+        "hashes": {"pdfSha256": SHA256_ABC, "dataSha256": None, "bundleHash": None},
+        "engineVersion": None,
+    },
+    "jws": "eyJhbGciOiJFUzI1NiJ9.e30.c2ln",
+}
+
+
+def _sent_body(route: respx.Route) -> object:
+    return json.loads(route.calls.last.request.content)
+
+
+class TestDescriptorSha256:
+    @respx.mock
+    async def test_reads_a_sha256(self, client: AsyncPoliPage) -> None:
+        respx.get(f"{TEST_BASE_URL}/v1/documents/doc_abc123").mock(
+            return_value=httpx.Response(200, json={**SAMPLE_RAW_DESCRIPTOR, "sha256": SHA256_ABC})
+        )
+        assert (await client.documents.get("doc_abc123")).sha256 == SHA256_ABC
+
+    @respx.mock
+    async def test_reads_a_null_sha256(self, client: AsyncPoliPage) -> None:
+        respx.get(f"{TEST_BASE_URL}/v1/documents/doc_abc123").mock(
+            return_value=httpx.Response(200, json={**SAMPLE_RAW_DESCRIPTOR, "sha256": None})
+        )
+        assert (await client.documents.get("doc_abc123")).sha256 is None
+
+    @respx.mock
+    async def test_reads_a_descriptor_with_no_sha256_key(self, client: AsyncPoliPage) -> None:
+        # An API older than 0.19 does not send the field.
+        respx.get(f"{TEST_BASE_URL}/v1/documents/doc_abc123").mock(
+            return_value=httpx.Response(200, json=SAMPLE_RAW_DESCRIPTOR)
+        )
+        assert (await client.documents.get("doc_abc123")).sha256 is None
+
+
+class TestDocumentsProof:
+    @respx.mock
+    async def test_gets_the_proof_path_without_an_idempotency_key(
+        self, client: AsyncPoliPage
+    ) -> None:
+        route = respx.get(f"{TEST_BASE_URL}/v1/documents/doc_abc123/proof").mock(
+            return_value=httpx.Response(200, json=SAMPLE_PROOF)
+        )
+        result = await client.documents.proof("doc_abc123")
+        assert route.calls.last.request.method == "GET"
+        assert "idempotency-key" not in route.calls.last.request.headers
+        assert isinstance(result, DocumentProofResult)
+        assert result.jws == "eyJhbGciOiJFUzI1NiJ9.e30.c2ln"
+        assert result.proof.iss == "https://api.poli.page"
+        assert result.proof.iat == 1796380000
+        assert result.proof.version == 1
+        assert result.proof.document.page_count == 2
+        assert result.proof.document.template_slug == "invoice"
+        assert result.proof.hashes.pdf_sha256 == SHA256_ABC
+        assert result.proof.hashes.data_sha256 is None
+        assert result.proof.engine_version is None
+
+    @respx.mock
+    async def test_url_encodes_the_id_into_one_segment(self, client: AsyncPoliPage) -> None:
+        route = respx.get(f"{TEST_BASE_URL}/v1/documents/doc%20a%2Fb/proof").mock(
+            return_value=httpx.Response(200, json=SAMPLE_PROOF)
+        )
+        await client.documents.proof("doc a/b")
+        assert route.called
+
+    @respx.mock
+    async def test_unknown_values_and_fields_are_read_not_rejected(
+        self, client: AsyncPoliPage
+    ) -> None:
+        body = json.loads(json.dumps(SAMPLE_PROOF))
+        body["proof"]["version"] = 2
+        body["proof"]["seal"] = {"day": "2026-12-04"}
+        body["proof"]["document"]["state"] = "sealed"
+        respx.get(f"{TEST_BASE_URL}/v1/documents/doc_abc123/proof").mock(
+            return_value=httpx.Response(200, json=body)
+        )
+        result = await client.documents.proof("doc_abc123")
+        assert result.proof.version == 2
+        assert result.proof.document.state == "sealed"
+        assert not hasattr(result.proof, "seal")
+
+    @respx.mock
+    async def test_a_200_that_is_not_json_is_invalid_response(self, client: AsyncPoliPage) -> None:
+        route = respx.get(f"{TEST_BASE_URL}/v1/documents/doc_abc123/proof").mock(
+            return_value=httpx.Response(200, text="not json")
+        )
+        with pytest.raises(PoliPageError) as excinfo:
+            await client.documents.proof("doc_abc123")
+        assert excinfo.value.code == "invalid_response"
+        assert excinfo.value.is_retryable() is False
+        assert route.call_count == 1
+
+    @respx.mock
+    async def test_proof_not_available_is_not_retried(self, client: AsyncPoliPage) -> None:
+        route = respx.get(f"{TEST_BASE_URL}/v1/documents/doc_abc123/proof").mock(
+            return_value=httpx.Response(404, json={"error": "PROOF_NOT_AVAILABLE"})
+        )
+        with pytest.raises(NotFoundError) as excinfo:
+            await client.documents.proof("doc_abc123")
+        assert excinfo.value.code == "PROOF_NOT_AVAILABLE"
+        assert route.call_count == 1
+
+    @respx.mock
+    async def test_proof_signing_unavailable_is_retried_like_any_5xx(
+        self, client: AsyncPoliPage
+    ) -> None:
+        route = respx.get(f"{TEST_BASE_URL}/v1/documents/doc_abc123/proof").mock(
+            side_effect=[
+                httpx.Response(503, json={"error": "PROOF_SIGNING_UNAVAILABLE"}),
+                httpx.Response(200, json=SAMPLE_PROOF),
+            ]
+        )
+        assert (await client.documents.proof("doc_abc123")).jws.count(".") == 2
+        assert route.call_count == 2
+
+
+class TestDocumentsVerify:
+    @respx.mock
+    async def test_posts_the_hash_with_an_idempotency_key(self, client: AsyncPoliPage) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json=SAMPLE_MATCHES))
+        result = await client.documents.verify(SHA256_ABC)
+        assert route.calls.last.request.method == "POST"
+        assert _sent_body(route) == {"sha256": SHA256_ABC}
+        assert "idempotency-key" in route.calls.last.request.headers
+        assert isinstance(result, VerifyResult)
+        assert [m.document_id for m in result.matches] == ["doc_abc123", "doc_old"]
+        assert result.matches[0] == IntegrityMatch(
+            document_id="doc_abc123",
+            project_slug="billing",
+            template_slug="invoice",
+            environment="sandbox",
+            created_at="2026-04-30T19:45:22Z",
+            state="available",
+        )
+        assert result.matches[1].project_slug is None
+        assert result.matches[1].state == "deleted"
+
+    @respx.mock
+    async def test_no_match_is_an_empty_list(self, client: AsyncPoliPage) -> None:
+        respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json={"matches": []}))
+        assert (await client.documents.verify("0" * 64)).matches == []
+
+    @respx.mock
+    async def test_sends_the_value_as_given_without_validating_it(
+        self, client: AsyncPoliPage
+    ) -> None:
+        route = respx.post(VERIFY_URL).mock(
+            return_value=httpx.Response(400, json={"error": "VALIDATION_ERROR"})
+        )
+        with pytest.raises(BadRequestError) as excinfo:
+            await client.documents.verify("ABC")
+        assert _sent_body(route) == {"sha256": "ABC"}
+        assert excinfo.value.code == "VALIDATION_ERROR"
+
+    @respx.mock
+    async def test_an_unknown_state_comes_back_unchanged(self, client: AsyncPoliPage) -> None:
+        body = json.loads(json.dumps(SAMPLE_MATCHES))
+        body["matches"][0]["state"] = "sealed"
+        respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json=body))
+        assert (await client.documents.verify(SHA256_ABC)).matches[0].state == "sealed"
+
+
+class TestDocumentsVerifyBytes:
+    @respx.mock
+    async def test_sends_the_sha256_of_the_bytes_abc(self, client: AsyncPoliPage) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json=SAMPLE_MATCHES))
+        result = await client.documents.verify_bytes(b"abc")
+        assert _sent_body(route) == {"sha256": SHA256_ABC}
+        assert len(result.matches) == 2
+
+    @respx.mock
+    async def test_sends_the_sha256_of_zero_bytes(self, client: AsyncPoliPage) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json={"matches": []}))
+        await client.documents.verify_bytes(b"")
+        assert _sent_body(route) == {"sha256": SHA256_EMPTY}
+
+    @respx.mock
+    async def test_accepts_a_bytearray(self, client: AsyncPoliPage) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json={"matches": []}))
+        await client.documents.verify_bytes(bytearray(b"abc"))
+        assert _sent_body(route) == {"sha256": SHA256_ABC}
+
+    @respx.mock
+    async def test_hashes_only_the_view_of_a_larger_buffer(self, client: AsyncPoliPage) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json={"matches": []}))
+        await client.documents.verify_bytes(memoryview(b"xxabcyy")[2:5])
+        assert _sent_body(route) == {"sha256": SHA256_ABC}
+
+    @respx.mock
+    async def test_hashes_a_wide_view_by_its_bytes(self, client: AsyncPoliPage) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json={"matches": []}))
+        await client.documents.verify_bytes(memoryview(b"abcd").cast("H"))
+        assert _sent_body(route) == {"sha256": hashlib.sha256(b"abcd").hexdigest()}
+
+
+class TestDocumentsVerifyFile:
+    @respx.mock
+    async def test_sends_the_sha256_of_the_file_and_returns_the_matches(
+        self, client: AsyncPoliPage, tmp_path: Path
+    ) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json=SAMPLE_MATCHES))
+        path = tmp_path / "abc.pdf"
+        path.write_bytes(b"abc")
+        result = await client.documents.verify_file(path)
+        assert _sent_body(route) == {"sha256": SHA256_ABC}
+        assert [m.document_id for m in result.matches] == ["doc_abc123", "doc_old"]
+
+    @respx.mock
+    async def test_accepts_a_str_path(self, client: AsyncPoliPage, tmp_path: Path) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json={"matches": []}))
+        path = tmp_path / "abc.pdf"
+        path.write_bytes(b"abc")
+        await client.documents.verify_file(str(path))
+        assert _sent_body(route) == {"sha256": SHA256_ABC}
+
+    @respx.mock
+    async def test_reads_a_file_larger_than_one_chunk(
+        self, client: AsyncPoliPage, tmp_path: Path
+    ) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json={"matches": []}))
+        data = bytes(range(256)) * 20_000  # 5 MB: several chunks
+        path = tmp_path / "big.pdf"
+        path.write_bytes(data)
+        await client.documents.verify_file(path)
+        assert _sent_body(route) == {"sha256": hashlib.sha256(data).hexdigest()}
+
+    @respx.mock
+    async def test_follows_a_symbolic_link_to_a_regular_file(
+        self, client: AsyncPoliPage, tmp_path: Path
+    ) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json={"matches": []}))
+        target = tmp_path / "abc.pdf"
+        target.write_bytes(b"abc")
+        link = tmp_path / "link.pdf"
+        try:
+            link.symlink_to(target)
+        except OSError:
+            pytest.skip("symbolic links are not available here")
+        await client.documents.verify_file(link)
+        assert _sent_body(route) == {"sha256": SHA256_ABC}
+
+    @respx.mock
+    async def test_a_path_that_does_not_exist_is_io_error_and_sends_no_request(
+        self, client: AsyncPoliPage, tmp_path: Path
+    ) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json=SAMPLE_MATCHES))
+        missing = tmp_path / "missing.pdf"
+        with pytest.raises(PoliPageError) as excinfo:
+            await client.documents.verify_file(missing)
+        err = excinfo.value
+        assert err.code == "io_error"
+        assert err.status is None
+        assert err.message.startswith("Failed to read file: ")
+        assert (
+            err.message
+            == f"Failed to read file: {missing}: {getattr(err.__cause__, 'strerror', None)}"
+        )  # the OS text differs per platform
+        assert isinstance(err.__cause__, FileNotFoundError)
+        assert err.is_retryable() is False
+        assert route.call_count == 0
+
+    @respx.mock
+    async def test_a_directory_is_io_error_not_a_regular_file_and_sends_no_request(
+        self, client: AsyncPoliPage, tmp_path: Path
+    ) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json=SAMPLE_MATCHES))
+        with pytest.raises(PoliPageError) as excinfo:
+            await client.documents.verify_file(tmp_path)
+        err = excinfo.value
+        assert err.code == "io_error"
+        assert err.status is None
+        assert err.message == f"Failed to read file: {tmp_path}: not a regular file"
+        assert err.is_retryable() is False
+        assert route.call_count == 0
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="no FIFOs on Windows")
+    @respx.mock
+    async def test_a_fifo_is_io_error_at_once_and_is_never_opened(
+        self, client: AsyncPoliPage, tmp_path: Path
+    ) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json=SAMPLE_MATCHES))
+        fifo = tmp_path / "pipe"
+        os.mkfifo(fifo)
+        attempt = asyncio.ensure_future(client.documents.verify_file(fifo))
+        done, _ = await asyncio.wait({attempt}, timeout=2)
+        if not done:
+            # Release the reader stuck in open(): opening for write completes its open.
+            fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+            os.close(fd)
+            await asyncio.wait({attempt}, timeout=2)
+            pytest.fail("verify_file opened the FIFO and waited for a writer")
+        err = attempt.exception()
+        assert isinstance(err, PoliPageError)
+        assert err.code == "io_error"
+        assert err.status is None
+        assert err.message == f"Failed to read file: {fifo}: not a regular file"
+        assert route.call_count == 0
+
+    @pytest.mark.skipif(
+        sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+        reason="file permissions are not enforced here",
+    )
+    @respx.mock
+    async def test_an_unreadable_file_is_io_error_and_sends_no_request(
+        self, client: AsyncPoliPage, tmp_path: Path
+    ) -> None:
+        route = respx.post(VERIFY_URL).mock(return_value=httpx.Response(200, json=SAMPLE_MATCHES))
+        path = tmp_path / "locked.pdf"
+        path.write_bytes(b"abc")
+        path.chmod(0)
+        try:
+            with pytest.raises(PoliPageError) as excinfo:
+                await client.documents.verify_file(path)
+        finally:
+            path.chmod(0o600)
+        err = excinfo.value
+        assert err.code == "io_error"
+        assert err.message == f"Failed to read file: {path}: Permission denied"
+        assert isinstance(err.__cause__, PermissionError)
+        assert route.call_count == 0

@@ -170,6 +170,27 @@ The presigned URL has a 15-minute TTL. If `download_pdf()` fails with `code='DOW
 
 The download is bounded by the client's `timeout` (or the render call's `timeout`): `render.pdf` and `download_pdf()` bound the whole download, and `render.pdf_stream` uses it as an idle timeout, the first byte at most `timeout` after the download starts and then each gap between two chunks, so a large PDF read at your pace is not cut off. Past it, the error is `DOWNLOAD_FAILED` with the message `Failed to download PDF: timeout`. The sync client waits for the download on a worker thread, because httpx's sync transport cannot be interrupted: after a timeout, that download can keep one pooled connection busy until its current httpx read or connect phase ends.
 
+### Document integrity
+
+Every stored document records the SHA-256 of its PDF (`doc.sha256`, `None` on an API that does not send it yet). Two methods turn that into a proof:
+
+```python
+# What Poli Page recorded when it generated the document (also for a deleted or expired one)
+result = client.documents.proof(doc.document_id)
+result.proof.hashes.pdf_sha256  # SHA-256 of the PDF
+result.proof.document.state  # "available", "deleted" or "expired" today
+result.jws  # the same proof, signed by Poli Page (ES256, compact JWS)
+
+# Is this PDF one of ours? Hashed on your machine; the file is never uploaded.
+verified = client.documents.verify_file("invoice.pdf")  # or verify_bytes(pdf) / verify(sha256)
+for match in verified.matches:  # newest first, empty when none
+    print(match.document_id, match.state)
+```
+
+`proof` returns the signed `jws` as is: the SDK does not verify it. To check the signature offline, fetch `https://api.poli.page/.well-known/jwks.json` and use a JOSE library. `proof.type`, `proof.version` and `state` come back as the API sends them, so a value added later does not break your code.
+
+`verify_file` reads regular files only, in chunks, so a large PDF never sits whole in memory; a missing or unreadable file, a directory or a pipe raises `PoliPageError` with `code='io_error'` and the message `Failed to read file: <path>: <reason>`, and no request is sent. `verify` sends the hash as given: a value that is not 64 lowercase hex characters gets the API's `400 VALIDATION_ERROR`.
+
 ## Authentication & environments
 
 An API key belongs to exactly one environment of your organization, and its text names that environment: a key is `pp_{env}_{32 lowercase hex}`, matching
@@ -211,9 +232,13 @@ Configure without hard-coding:
 | `client.documents.preview(id)` | `DocumentPreviewResult` | Stored document's paginated HTML |
 | `client.documents.thumbnails(id, options=None)` | `list[Thumbnail]` | Page thumbnails (JPEG/PNG/WebP, base64) |
 | `client.documents.delete(id)` | `None` | Soft-delete a stored document (idempotent) |
+| `client.documents.proof(id)` | `DocumentProofResult` | The proof of a document's generation, and its JWS |
+| `client.documents.verify(sha256)` | `VerifyResult` | The stored documents whose PDF has this SHA-256 |
+| `client.documents.verify_bytes(data)` | `VerifyResult` | Hash bytes locally, then `verify` |
+| `client.documents.verify_file(path)` | `VerifyResult` | Hash a file locally (read in chunks), then `verify` |
 | `render_to_file(client, input, path)` *(from `poli_page.fs`)* | `None` | Render and stream to disk |
 
-Every method above also exists on `AsyncPoliPage` (with `async def` / `await`); helpers are `poli_page.fs.async_render_to_file` and `AsyncDocumentDescriptor.download_pdf` (async).
+Every method above also exists on `AsyncPoliPage` (with `async def` / `await`); helpers are `poli_page.fs.async_render_to_file` and `AsyncDocumentDescriptor.download_pdf` (async). The async `verify_bytes` and `verify_file` hash in a worker thread, so the event loop stays free.
 
 ## Configuration
 

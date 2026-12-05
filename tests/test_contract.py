@@ -49,6 +49,7 @@ from poli_page._constants import (
     MESSAGE_INVALID_OPTIONS,
     MESSAGE_INVALID_RESPONSE,
     MESSAGE_IO_ERROR,
+    MESSAGE_IO_READ_ERROR,
     MESSAGE_NETWORK_ERROR,
     MESSAGE_PROJECT_REQUIRED,
     MESSAGE_TIMEOUT,
@@ -59,11 +60,13 @@ from poli_page.types import (
     AsyncDocumentDescriptor,
     DocumentDescriptor,
     DocumentPreviewResult,
+    DocumentProofResult,
     RenderInput,
     RequestEvent,
     RetryEvent,
     Thumbnail,
     ThumbnailOptions,
+    VerifyResult,
 )
 
 # ---------------------------------------------------------------------------
@@ -126,6 +129,8 @@ NORMALIZATIONS_USED = (
     "N-THUMBS-ARRAY",
     "N-PREVIEW",
     "N-DESCRIPTOR",
+    "N-PROOF",
+    "N-VERIFY",
     "N-DURATION-MS",
 )
 
@@ -144,11 +149,67 @@ DESCRIPTOR_FIELDS = {
     "locale": "locale",
     "pageCount": "page_count",
     "sizeBytes": "size_bytes",
+    "sha256": "sha256",
     "createdAt": "created_at",
     "metadata": "metadata",
     "presignedPdfUrl": "presigned_pdf_url",
     "expiresAt": "expires_at",
 }
+
+#: sdk-specification.md §7.7, the proof fields (N-PROOF): wire name to attribute.
+PROOF_FIELDS = {
+    "iss": "iss",
+    "iat": "iat",
+    "type": "type",
+    "version": "version",
+    "engineVersion": "engine_version",
+}
+PROOF_DOCUMENT_FIELDS = {
+    "id": "id",
+    "organizationId": "organization_id",
+    "projectId": "project_id",
+    "projectSlug": "project_slug",
+    "templateSlug": "template_slug",
+    "environment": "environment",
+    "createdAt": "created_at",
+    "pageCount": "page_count",
+    "sizeBytes": "size_bytes",
+    "format": "format",
+    "state": "state",
+}
+PROOF_HASHES_FIELDS = {
+    "pdfSha256": "pdf_sha256",
+    "dataSha256": "data_sha256",
+    "bundleHash": "bundle_hash",
+}
+
+#: sdk-specification.md §7.8, the match fields (N-VERIFY): wire name to attribute.
+MATCH_FIELDS = {
+    "documentId": "document_id",
+    "projectSlug": "project_slug",
+    "templateSlug": "template_slug",
+    "environment": "environment",
+    "createdAt": "created_at",
+    "state": "state",
+}
+
+
+def _pick(value: object, fields: Mapping[str, str]) -> dict[str, Any]:
+    """The attributes of `value` named in `fields`, under their wire names (§2 naming)."""
+    return {wire: getattr(value, attr) for wire, attr in fields.items()}
+
+
+def _proof_result(value: DocumentProofResult) -> dict[str, Any]:
+    """N-PROOF."""
+    proof = _pick(value.proof, PROOF_FIELDS)
+    proof["document"] = _pick(value.proof.document, PROOF_DOCUMENT_FIELDS)
+    proof["hashes"] = _pick(value.proof.hashes, PROOF_HASHES_FIELDS)
+    return {"proof": proof, "jws": value.jws}
+
+
+def _verify_result(value: VerifyResult) -> dict[str, Any]:
+    """N-VERIFY."""
+    return {"matches": [_pick(match, MATCH_FIELDS) for match in value.matches]}
 
 
 def _descriptor(value: DocumentDescriptor | AsyncDocumentDescriptor) -> dict[str, Any]:
@@ -417,6 +478,12 @@ def _invoke_sync(client: PoliPage, method: str, args: Sequence[Any]) -> _Normali
     if method == "documents.delete":
         client.documents.delete(_string_arg(args, 0))
         return lambda: None  # N-DELETE-NULL
+    if method == "documents.proof":
+        proof = client.documents.proof(_string_arg(args, 0))
+        return lambda: _proof_result(proof)
+    if method == "documents.verify":
+        verified = client.documents.verify(_string_arg(args, 0))
+        return lambda: _verify_result(verified)
     raise ContractError(f"Unknown SDK method in the contract: {method}")
 
 
@@ -445,6 +512,12 @@ async def _invoke_async(client: AsyncPoliPage, method: str, args: Sequence[Any])
     if method == "documents.delete":
         await client.documents.delete(_string_arg(args, 0))
         return lambda: None  # N-DELETE-NULL
+    if method == "documents.proof":
+        proof = await client.documents.proof(_string_arg(args, 0))
+        return lambda: _proof_result(proof)
+    if method == "documents.verify":
+        verified = await client.documents.verify(_string_arg(args, 0))
+        return lambda: _verify_result(verified)
     raise ContractError(f"Unknown SDK method in the contract: {method}")
 
 
@@ -733,6 +806,7 @@ else:
             "PROJECT_REQUIRED_FOR_DOCUMENT": MESSAGE_PROJECT_REQUIRED,
         }
         assert messages == {code: errors[code]["message"] for code in messages}
+        assert errors["io_error"]["readMessage"] == MESSAGE_IO_READ_ERROR
         assert download["networkMessage"] == MESSAGE_DOWNLOAD_FAILED_NETWORK
         assert download["timeoutMessage"] == MESSAGE_DOWNLOAD_FAILED_TIMEOUT
         sdk_codes = set(errors) - ({"aborted"} if not RUNS_CANCELLATION else set())

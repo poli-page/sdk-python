@@ -64,3 +64,26 @@ def test_documents_round_trip(client: PoliPage, test_project: str, test_template
         client.documents.get(created.document_id)
     assert excinfo.value.status == 410
     assert excinfo.value.code == "DOCUMENT_GONE"
+
+
+def test_document_integrity_round_trip(
+    client: PoliPage, test_project: str, test_template: str
+) -> None:
+    created = client.render.document(
+        {"project": test_project, "template": test_template, "data": {"id": "integrity"}}
+    )
+
+    # The proof records the hash of the PDF the render returned, and carries a compact JWS.
+    result = client.documents.proof(created.document_id)
+    assert created.sha256 is not None
+    assert result.proof.hashes.pdf_sha256 == created.sha256
+    assert result.proof.document.id == created.document_id
+    assert len(result.jws.split(".")) == 3
+
+    # The downloaded PDF hashes to a stored document: this one.
+    pdf = created.download_pdf()
+    verified = client.documents.verify_bytes(pdf)
+    assert created.document_id in [match.document_id for match in verified.matches]
+
+    # No document has the hash of sixty-four zeros.
+    assert client.documents.verify("0" * 64).matches == []

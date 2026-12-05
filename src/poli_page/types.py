@@ -121,6 +121,86 @@ class ThumbnailOptions(TypedDict, total=False):
     """Generate only these pages (1-based)."""
 
 
+@dataclass(frozen=True, slots=True)
+class DocumentProofDocument:
+    """The document a proof is about (spec §7.7)."""
+
+    id: str
+    organization_id: str
+    project_id: str | None
+    """`None` once the project is deleted or moved."""
+    project_slug: str | None
+    template_slug: str | None
+    environment: Environment
+    created_at: str
+    page_count: int
+    size_bytes: int
+    format: str
+    state: str
+    """`available`, `deleted` or `expired` today; an open set, returned as the API sent it."""
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentProofHashes:
+    """The hashes recorded when the document was generated (spec §7.7)."""
+
+    pdf_sha256: str
+    """SHA-256 of the PDF, 64 lowercase hex characters."""
+    data_sha256: str | None
+    """Hash of the render's `data` in canonical form, when recorded."""
+    bundle_hash: str | None
+    """Hash of the template bundle, when recorded."""
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentProof:
+    """The proof of a document's generation (spec §7.7).
+
+    Only the fields below are kept: a field the SDK does not know is dropped (the
+    `jws` of `DocumentProofResult` still holds it). `type` and `version` are
+    returned as the API sent them.
+    """
+
+    iss: str
+    iat: int
+    """Issue time, seconds since the epoch."""
+    type: str
+    version: int
+    document: DocumentProofDocument
+    hashes: DocumentProofHashes
+    engine_version: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentProofResult:
+    """Result of `client.documents.proof(id)` (spec §7.7)."""
+
+    proof: DocumentProof
+    jws: str
+    """The same payload signed by Poli Page, as a compact JWS (ES256), not verified by the SDK."""
+
+
+@dataclass(frozen=True, slots=True)
+class IntegrityMatch:
+    """A stored document whose PDF has the hash given to `documents.verify` (spec §7.8)."""
+
+    document_id: str
+    project_slug: str | None
+    template_slug: str | None
+    environment: Environment
+    created_at: str
+    state: str
+    """`available`, `deleted` or `expired` today; an open set, returned as the API sent it."""
+
+
+@dataclass(frozen=True, slots=True)
+class VerifyResult:
+    """Result of `documents.verify` and its two local helpers (spec §7.8)."""
+
+    matches: list[IntegrityMatch]
+    """Newest first; an empty list when no document has this hash."""
+
+
 @dataclass(slots=True, kw_only=True)
 class _DocumentDescriptorBase:
     """Wire-shape fields shared by the sync and async descriptors.
@@ -142,6 +222,8 @@ class _DocumentDescriptorBase:
     locale: str | None
     page_count: int
     size_bytes: int
+    sha256: str | None
+    """SHA-256 of the PDF, 64 lowercase hex characters; `None` when the API does not send it."""
     created_at: str
     metadata: RenderMetadata
     presigned_pdf_url: str
