@@ -9,6 +9,8 @@ a breaking change bumps the minor version.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-05
+
 ### Added
 
 - `sha256` on `DocumentDescriptor` and `AsyncDocumentDescriptor`: the SHA-256 of the PDF, `None`
@@ -26,7 +28,7 @@ a breaking change bumps the minor version.
 
 ### Changed
 
-- CI and release workflows pin the API contract `v0.19.0-dev.2`. A release needs the stable `v0.19.0` pin.
+- CI and release workflows pin the API contract `v0.19.0`.
 
 ## [0.18.0] - 2026-12-04
 
