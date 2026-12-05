@@ -73,21 +73,20 @@ def test_bad_api_key_raises_authentication_error(
     # POLI_PAGE_API_KEY is unset, even though this test uses a deliberately
     # invalid key to exercise the 401 path.
     del api_key
-    client = PoliPage(
-        api_key="pp_sandbox_00000000000000000000000000000000",
-        base_url=base_url,
-        max_retries=0,
-    )
-    try:
-        with pytest.raises(PoliPageError) as excinfo:
-            client.render.pdf(
-                {
-                    "project": test_project,
-                    "template": test_template,
-                    "data": {},
-                }
-            )
-        assert excinfo.value.status == 401
-        assert excinfo.value.is_auth_error()
-    finally:
-        client.close()
+    with (
+        PoliPage(
+            api_key="pp_sandbox_00000000000000000000000000000000",
+            base_url=base_url,
+            max_retries=0,
+        ) as client,
+        pytest.raises(PoliPageError) as excinfo,
+    ):
+        client.render.pdf(
+            {
+                "project": test_project,
+                "template": test_template,
+                "data": {},
+            }
+        )
+    assert excinfo.value.status == 401
+    assert excinfo.value.is_auth_error()

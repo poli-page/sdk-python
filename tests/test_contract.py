@@ -472,7 +472,7 @@ def _invoke_sync(client: PoliPage, method: str, args: Sequence[Any]) -> _Normali
         preview = client.documents.preview(_string_arg(args, 0))
         return lambda: _preview(preview)
     if method == "documents.thumbnails":
-        options = cast("ThumbnailOptions | None", _object_arg(args, 1))
+        options = cast(ThumbnailOptions | None, _object_arg(args, 1))
         thumbnails = client.documents.thumbnails(_string_arg(args, 0), options)
         return lambda: _thumbnails(thumbnails)
     if method == "documents.delete":
@@ -506,7 +506,7 @@ async def _invoke_async(client: AsyncPoliPage, method: str, args: Sequence[Any])
         preview = await client.documents.preview(_string_arg(args, 0))
         return lambda: _preview(preview)
     if method == "documents.thumbnails":
-        options = cast("ThumbnailOptions | None", _object_arg(args, 1))
+        options = cast(ThumbnailOptions | None, _object_arg(args, 1))
         thumbnails = await client.documents.thumbnails(_string_arg(args, 0), options)
         return lambda: _thumbnails(thumbnails)
     if method == "documents.delete":

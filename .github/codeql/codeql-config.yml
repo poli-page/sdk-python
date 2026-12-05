@@ -1,0 +1,13 @@
+name: sdk-python CodeQL config
+
+# The import-cycle queries count imports under `if TYPE_CHECKING:` and imports
+# inside functions as module-load imports. The package's only cycles go through
+# those (the clients and the `render` / `documents` namespaces annotate each
+# other; `PoliPage.__init__` imports the namespaces lazily), so every alert they
+# raise is a cycle that never runs. A real load-time cycle fails at import, which
+# every test run does first.
+query-filters:
+  - exclude:
+      id: py/unsafe-cyclic-import
+  - exclude:
+      id: py/cyclic-import
