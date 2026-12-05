@@ -140,7 +140,7 @@ def _descriptor_init_kwargs(raw: dict[str, Any]) -> dict[str, Any]:
         "environment": cast(str, snake["environment"]),
         "api_key_id": cast("str | None", snake.get("api_key_id")),
         "format": cast(PageFormat, snake["format"]),
-        "orientation": cast("Orientation | None", snake.get("orientation")),
+        "orientation": cast(Orientation | None, snake.get("orientation")),
         "locale": cast("str | None", snake.get("locale")),
         "page_count": cast(int, snake["page_count"]),
         "size_bytes": cast(int, snake["size_bytes"]),

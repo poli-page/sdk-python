@@ -15,13 +15,9 @@ import uuid
 from collections.abc import Iterator
 from contextlib import AbstractContextManager
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 import httpx
-
-if TYPE_CHECKING:
-    from poli_page._documents import DocumentsSync
-    from poli_page._render import RenderSync
 
 from poli_page._constants import (
     DEFAULT_BASE_URL,
