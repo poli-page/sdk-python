@@ -222,7 +222,7 @@ class _DocumentDescriptorBase:
     locale: str | None
     page_count: int
     size_bytes: int
-    sha256: str | None
+    sha256: str | None = None
     """SHA-256 of the PDF, 64 lowercase hex characters; `None` when the API does not send it."""
     created_at: str
     metadata: RenderMetadata

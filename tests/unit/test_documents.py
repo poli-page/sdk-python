@@ -13,7 +13,7 @@ import os
 import sys
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 import pytest
@@ -760,3 +760,41 @@ class TestDocumentsVerifyFile:
         assert err.message == f"Failed to read file: {path}: Permission denied"
         assert isinstance(err.__cause__, PermissionError)
         assert route.call_count == 0
+
+
+class TestDescriptorConstruction:
+    """A descriptor built without `sha256` (code written before 0.19) keeps working."""
+
+    _FIELDS: ClassVar[dict[str, Any]] = {
+        "document_id": "doc_1",
+        "organization_id": "org_1",
+        "project_id": None,
+        "project_slug": None,
+        "template_id": None,
+        "template_slug": None,
+        "environment": "sandbox",
+        "api_key_id": None,
+        "format": "A4",
+        "orientation": None,
+        "locale": None,
+        "page_count": 1,
+        "size_bytes": 10,
+        "created_at": "2026-01-01T00:00:00Z",
+        "metadata": {},
+        "presigned_pdf_url": "https://example.test/doc.pdf",
+        "expires_at": "2026-01-01T00:15:00Z",
+    }
+
+    def test_sha256_defaults_to_none(self) -> None:
+        descriptor = DocumentDescriptor(**self._FIELDS)
+        assert descriptor.sha256 is None
+
+    def test_async_sha256_defaults_to_none(self) -> None:
+        from poli_page import AsyncDocumentDescriptor
+
+        descriptor = AsyncDocumentDescriptor(**self._FIELDS)
+        assert descriptor.sha256 is None
+
+    def test_sha256_can_still_be_given(self) -> None:
+        descriptor = DocumentDescriptor(**self._FIELDS, sha256="a" * 64)
+        assert descriptor.sha256 == "a" * 64
