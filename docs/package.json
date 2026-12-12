@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "extract": "python3 ../scripts/extract-api/main.py",
+    "prebuild": "node src/preset/theme/check-stamp.mjs",
     "build": "npm run extract && astro build",
     "dev": "npm run extract && astro dev",
     "preview": "astro preview"
