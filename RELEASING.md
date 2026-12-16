@@ -10,7 +10,7 @@ the API contract, a new SDK feature and a raise of the minimum Python version
 are each a minor. The SDK may skip minors when it has nothing to ship for one.
 Both `scripts/release.sh` and the Publish workflow refuse a version whose
 major.minor differs from the contract version pinned in
-`.github/workflows/ci.yml` (`scripts/check-contract-version.sh`).
+`api-contract.pin` (`scripts/check-contract-version.sh`).
 
 ## Steps
 

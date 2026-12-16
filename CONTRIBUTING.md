@@ -32,7 +32,7 @@ The `dev` extra installs `pytest`, `pytest-asyncio`, `respx`, `ruff`,
 
 CI also runs `tests/test_contract.py` against the
 [Poli Page API contract](https://github.com/poli-page/api-contract), pinned by
-commit in `.github/workflows/ci.yml`: every SDK case of `contract.json` runs
+commit in `api-contract.pin`: every SDK case of `contract.json` runs
 against a local mock server, with both the sync and the async client. Without
 `POLI_CONTRACT` the file is skipped locally (and fails in CI). To run it,
 download that version's `contract.json` and run
