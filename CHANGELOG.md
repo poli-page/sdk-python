@@ -9,6 +9,16 @@ a breaking change bumps the minor version.
 
 ## [Unreleased]
 
+### Added
+
+- Known API codes `PROJECT_TOO_LARGE` (400), `UPLOAD_NOT_FOUND` (404), `UPLOAD_CHECKSUM_MISMATCH`
+  and `UPLOAD_FILE_MISSING` (409), none retried, in `poli_page.error_codes`.
+
+### Changed
+
+- The SDK passes the API contract v0.24.0 (pinned in `api-contract.pin`). The new `/v1/preview`
+  and `/v1/projects/:project/uploads` routes are not exposed by the SDK.
+
 ## [0.19.0] - 2026-12-05
 
 ### Added
