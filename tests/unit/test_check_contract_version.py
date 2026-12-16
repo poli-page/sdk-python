@@ -1,6 +1,6 @@
 """`scripts/check-contract-version.sh`: a release's major.minor must be the pinned contract's.
 
-Each test copies the script next to a `ci.yml` that pins a commit of a local contract
+Each test copies the script next to an `api-contract.pin` that pins a commit of a local contract
 repository, tagged as the test needs, and points `API_CONTRACT_REMOTE` at it. Bash and git
 run the script as the release does; on Windows the test is skipped (a `bash` on the PATH may
 be WSL's, which cannot read the Windows paths).
@@ -54,7 +54,6 @@ class Contract:
         _git(self.remote, "init", "-q")
         self.sdk = tmp_path / "sdk"
         (self.sdk / "scripts").mkdir(parents=True)
-        (self.sdk / ".github" / "workflows").mkdir(parents=True)
         shutil.copy(SCRIPT, self.sdk / "scripts" / SCRIPT.name)
 
     def commit(self) -> str:
@@ -67,13 +66,8 @@ class Contract:
         else:
             _git(self.remote, "tag", name)
 
-    def pin(self, sha: str, comment: str = "# v9.9.9") -> None:
-        (self.sdk / ".github" / "workflows" / "ci.yml").write_text(
-            "jobs:\n  test:\n    steps:\n"
-            "      - name: API contract\n"
-            f"        uses: poli-page/api-contract@{sha} {comment}\n",
-            encoding="utf-8",
-        )
+    def pin(self, sha: str, label: str = "v9.9.9") -> None:
+        (self.sdk / "api-contract.pin").write_text(f"{sha} {label}\n", encoding="utf-8")
 
     def check(self, version: str) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "API_CONTRACT_REMOTE": str(self.remote)}
@@ -96,7 +90,7 @@ def test_passes_for_the_pinned_major_minor(contract: Contract, version: str) -> 
     sha = contract.commit()
     contract.tag("v0.13.0-dev.1")
     contract.tag("v0.13.0")
-    contract.pin(sha)  # the comment says v9.9.9: only the tag on the commit counts
+    contract.pin(sha)  # the label says v9.9.9: only the tag on the commit counts
     result = contract.check(version)
     assert result.returncode == 0, result.stderr
     assert "API contract v0.13.0" in result.stdout
@@ -114,7 +108,7 @@ def test_fails_for_another_major_minor_and_names_both(contract: Contract) -> Non
     contract.tag("v0.12.0")
     contract.commit()
     contract.tag("v0.13.0")
-    contract.pin(old, "# v0.13.0")  # a comment that lies
+    contract.pin(old, "v0.13.0")  # a label that lies
     result = contract.check("0.13.0")
     assert result.returncode == 1
     assert "release v0.13.0 and the pinned API contract v0.12.0" in result.stderr
@@ -132,10 +126,21 @@ def test_fails_when_the_pinned_commit_has_only_a_prerelease_tag(contract: Contra
 
 def test_fails_without_a_pin(contract: Contract) -> None:
     contract.commit()
-    (contract.sdk / ".github" / "workflows" / "ci.yml").write_text("jobs: {}\n", encoding="utf-8")
     result = contract.check("0.13.0")
     assert result.returncode == 1
-    assert "no poli-page/api-contract pin" in result.stderr
+    assert "api-contract.pin: the first line must be" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "line", ["", "abc123 v0.13.0", "{sha}", "{sha} 0.13.0", "{sha} v0.13.0 extra"]
+)
+def test_fails_for_a_malformed_pin(contract: Contract, line: str) -> None:
+    sha = contract.commit()
+    contract.tag("v0.13.0")
+    (contract.sdk / "api-contract.pin").write_text(line.format(sha=sha) + "\n", encoding="utf-8")
+    result = contract.check("0.13.0")
+    assert result.returncode == 1
+    assert "api-contract.pin: the first line must be" in result.stderr
 
 
 @pytest.mark.parametrize("version", ["0.13", "latest", ""])
@@ -146,36 +151,3 @@ def test_fails_for_a_version_that_is_not_x_y_z(contract: Contract, version: str)
     result = contract.check(version)
     assert result.returncode == 1
     assert "is not X.Y.Z" in result.stderr
-
-
-def test_ignores_a_commented_out_pin(contract: Contract) -> None:
-    old = contract.commit()
-    contract.tag("v0.12.0")
-    new = contract.commit()
-    contract.tag("v0.13.0")
-    contract.pin(new)
-    workflow = contract.sdk / ".github" / "workflows" / "ci.yml"
-    commented = f"      # uses: poli-page/api-contract@{old} # v0.12.0\n"
-    workflow.write_text(
-        workflow.read_text(encoding="utf-8").replace("      - name", commented + "      - name"),
-        encoding="utf-8",
-    )
-    result = contract.check("0.13.0")
-    assert result.returncode == 0, result.stderr
-
-
-def test_fails_when_publish_pins_another_commit(contract: Contract) -> None:
-    old = contract.commit()
-    new = contract.commit()
-    contract.tag("v0.13.0")
-    contract.pin(new)
-    (contract.sdk / ".github" / "workflows" / "publish.yml").write_text(
-        f"      - uses: poli-page/api-contract@{old} # v0.13.0\n", encoding="utf-8"
-    )
-    result = contract.check("0.13.0")
-    assert result.returncode == 1
-    assert "pin the same commit in both" in result.stderr
-    (contract.sdk / ".github" / "workflows" / "publish.yml").write_text(
-        f"      - uses: poli-page/api-contract@{new} # v0.13.0\n", encoding="utf-8"
-    )
-    assert contract.check("0.13.0").returncode == 0
