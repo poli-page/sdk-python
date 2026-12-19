@@ -330,7 +330,7 @@ class TestClassify:
 
 
 class TestErrorCodes:
-    # The 38 API codes of the environments contract, each exposed as a constant
+    # The 42 API codes of the contract, each exposed as a constant
     # whose value is its own name.
     API_CODES: frozenset[str] = frozenset(
         {
@@ -377,11 +377,16 @@ class TestErrorCodes:
             # Added with the document integrity proof (API v0.19.0).
             "PROOF_NOT_AVAILABLE",
             "PROOF_SIGNING_UNAVAILABLE",
+            # Added with the project upload and publish (API v0.24.0).
+            "PROJECT_TOO_LARGE",
+            "UPLOAD_NOT_FOUND",
+            "UPLOAD_CHECKSUM_MISMATCH",
+            "UPLOAD_FILE_MISSING",
         }
     )
 
     def test_known_api_codes_exposed(self) -> None:
-        assert len(self.API_CODES) == 38
+        assert len(self.API_CODES) == 42
         for code in self.API_CODES:
             assert getattr(error_codes, code) == code
 
