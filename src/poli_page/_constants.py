@@ -58,6 +58,8 @@ CONTENT_TYPE_JSON = "application/json"
 # API paths -------------------------------------------------------------
 
 PATH_RENDER = "/v1/render"
+PATH_PREVIEW = "/v1/preview"
+PATH_ME = "/v1/me"
 PATH_INTEGRITY_VERIFY = "/v1/integrity/verify"
 
 

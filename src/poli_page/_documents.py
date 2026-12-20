@@ -28,7 +28,7 @@ from poli_page._constants import (
     path_document_thumbnails,
 )
 from poli_page._errors import PoliPageError
-from poli_page._transport import THUMBNAIL_WIRE_FIELDS, to_wire
+from poli_page._transport import THUMBNAIL_WIRE_FIELDS, parse_page_count, to_wire
 from poli_page.types import (
     AsyncDocumentDescriptor,
     DocumentDescriptor,
@@ -81,7 +81,7 @@ class DocumentsSync:
         )
         return DocumentPreviewResult(
             html=response.text,
-            page_count=_parse_page_count(response.headers.get(HEADER_DOCUMENT_PAGE_COUNT)),
+            page_count=parse_page_count(response.headers.get(HEADER_DOCUMENT_PAGE_COUNT)),
         )
 
     def thumbnails(self, id: str, options: ThumbnailOptions | None = None) -> list[Thumbnail]:
@@ -177,7 +177,7 @@ class DocumentsAsync:
         )
         return DocumentPreviewResult(
             html=response.text,
-            page_count=_parse_page_count(response.headers.get(HEADER_DOCUMENT_PAGE_COUNT)),
+            page_count=parse_page_count(response.headers.get(HEADER_DOCUMENT_PAGE_COUNT)),
         )
 
     async def thumbnails(self, id: str, options: ThumbnailOptions | None = None) -> list[Thumbnail]:
@@ -318,15 +318,6 @@ def _thumbnails_request(options: ThumbnailOptions | None) -> tuple[float | None,
     timeout = cast("float | None", opts_dict.get("timeout"))
     wire = to_wire(opts_dict, THUMBNAIL_WIRE_FIELDS)
     return timeout, ({"thumbnails": wire} if wire else {})
-
-
-def _parse_page_count(header: str | None) -> int:
-    if header is None:
-        return 0
-    try:
-        return int(header)
-    except ValueError:
-        return 0
 
 
 def _make_thumbnail(raw: dict[str, Any]) -> Thumbnail:

@@ -11,13 +11,23 @@ a breaking change bumps the minor version.
 
 ### Added
 
+- `render.preview(input)`: renders the paginated HTML of a document and its page count without
+  storing anything (`POST /v1/preview`), as `DocumentPreviewResult`. It takes the same input as
+  `render.document`, `project` included.
+- `auth.whoami()`: the identity of the API key (`GET /v1/me`), as `Identity` with `auth`
+  (`IdentityAuth`), `key` (`IdentityKey`) and `org` (`IdentityOrg`). The API's `user` is not
+  exposed. Both exist on `PoliPage` and `AsyncPoliPage`.
+- Known API codes `SESSION_EXPIRED`, `MFA_ENROLMENT_REQUIRED`, `NOT_A_MEMBER`,
+  `MISSING_ORG_CONTEXT`, `ACCOUNT_DELETION_SCHEDULED` and `CLIENT_VERSION_UNSUPPORTED`, none
+  retried, in `poli_page.error_codes`.
 - Known API codes `PROJECT_TOO_LARGE` (400), `UPLOAD_NOT_FOUND` (404), `UPLOAD_CHECKSUM_MISMATCH`
   and `UPLOAD_FILE_MISSING` (409), none retried, in `poli_page.error_codes`.
 
 ### Changed
 
-- The SDK passes the API contract v0.24.0 (pinned in `api-contract.pin`). The new `/v1/preview`
-  and `/v1/projects/:project/uploads` routes are not exposed by the SDK.
+- The SDK passes the API contract v0.25.0 (pinned in `api-contract.pin`). The
+  `/v1/projects/:project/uploads`, `/v1/projects/:project/publish` and `/v1/render/draft` routes
+  are not exposed by the SDK.
 
 ## [0.19.0] - 2026-12-05
 

@@ -330,7 +330,7 @@ class TestClassify:
 
 
 class TestErrorCodes:
-    # The 42 API codes of the contract, each exposed as a constant
+    # The 48 API codes of the contract, each exposed as a constant
     # whose value is its own name.
     API_CODES: frozenset[str] = frozenset(
         {
@@ -382,11 +382,18 @@ class TestErrorCodes:
             "UPLOAD_NOT_FOUND",
             "UPLOAD_CHECKSUM_MISMATCH",
             "UPLOAD_FILE_MISSING",
+            # Added with `auth.whoami` (API v0.25.0).
+            "SESSION_EXPIRED",
+            "MFA_ENROLMENT_REQUIRED",
+            "NOT_A_MEMBER",
+            "MISSING_ORG_CONTEXT",
+            "ACCOUNT_DELETION_SCHEDULED",
+            "CLIENT_VERSION_UNSUPPORTED",
         }
     )
 
     def test_known_api_codes_exposed(self) -> None:
-        assert len(self.API_CODES) == 42
+        assert len(self.API_CODES) == 48
         for code in self.API_CODES:
             assert getattr(error_codes, code) == code
 

@@ -61,6 +61,7 @@ from poli_page.types import (
     DocumentDescriptor,
     DocumentPreviewResult,
     DocumentProofResult,
+    Identity,
     RenderInput,
     RequestEvent,
     RetryEvent,
@@ -128,6 +129,7 @@ NORMALIZATIONS_USED = (
     "N-DELETE-NULL",
     "N-THUMBS-ARRAY",
     "N-PREVIEW",
+    "N-IDENTITY",
     "N-DESCRIPTOR",
     "N-PROOF",
     "N-VERIFY",
@@ -193,6 +195,32 @@ MATCH_FIELDS = {
     "state": "state",
 }
 
+#: sdk-specification.md §7.9, the identity fields (N-IDENTITY): wire name to attribute.
+IDENTITY_AUTH_FIELDS = {
+    "environment": "environment",
+    "expiresAt": "expires_at",
+    "keyType": "key_type",
+    "mode": "mode",
+    "projects": "projects",
+    "role": "role",
+    "serviceAccount": "service_account",
+}
+IDENTITY_KEY_FIELDS = {
+    "id": "id",
+    "name": "name",
+    "prefix": "prefix",
+    "preview": "preview",
+    "createdAt": "created_at",
+    "lastUsedAt": "last_used_at",
+}
+IDENTITY_ORG_FIELDS = {
+    "id": "id",
+    "name": "name",
+    "slug": "slug",
+    "tier": "tier",
+    "lifecycleStatus": "lifecycle_status",
+}
+
 
 def _pick(value: object, fields: Mapping[str, str]) -> dict[str, Any]:
     """The attributes of `value` named in `fields`, under their wire names (§2 naming)."""
@@ -225,6 +253,15 @@ def _bytes(data: bytes) -> dict[str, Any]:
 def _preview(value: DocumentPreviewResult) -> dict[str, Any]:
     """N-PREVIEW."""
     return {"html": value.html, "pageCount": value.page_count}
+
+
+def _identity(value: Identity) -> dict[str, Any]:
+    """N-IDENTITY: `{ auth, key, org }` with the fields of sdk-specification.md §7.9 only."""
+    return {
+        "auth": _pick(value.auth, IDENTITY_AUTH_FIELDS),
+        "key": _pick(value.key, IDENTITY_KEY_FIELDS),
+        "org": _pick(value.org, IDENTITY_ORG_FIELDS),
+    }
 
 
 def _thumbnails(value: list[Thumbnail]) -> list[dict[str, Any]]:
@@ -465,6 +502,12 @@ def _invoke_sync(client: PoliPage, method: str, args: Sequence[Any]) -> _Normali
     if method == "render.document":
         descriptor = client.render.document(_render_input(args))
         return lambda: _descriptor(descriptor)
+    if method == "render.preview":
+        rendered = client.render.preview(_render_input(args))
+        return lambda: _preview(rendered)
+    if method == "auth.whoami":
+        identity = client.auth.whoami()
+        return lambda: _identity(identity)
     if method == "documents.get":
         document = client.documents.get(_string_arg(args, 0))
         return lambda: _descriptor(document)
@@ -499,6 +542,12 @@ async def _invoke_async(client: AsyncPoliPage, method: str, args: Sequence[Any])
     if method == "render.document":
         descriptor = await client.render.document(_render_input(args))
         return lambda: _descriptor(descriptor)
+    if method == "render.preview":
+        rendered = await client.render.preview(_render_input(args))
+        return lambda: _preview(rendered)
+    if method == "auth.whoami":
+        identity = await client.auth.whoami()
+        return lambda: _identity(identity)
     if method == "documents.get":
         document = await client.documents.get(_string_arg(args, 0))
         return lambda: _descriptor(document)

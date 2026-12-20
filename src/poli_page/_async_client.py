@@ -133,11 +133,13 @@ class AsyncPoliPage:
             self._owns_http_client = False
 
         # Local imports avoid circular references at module load time.
+        from poli_page._auth import AuthAsync
         from poli_page._documents import DocumentsAsync
         from poli_page._render import RenderAsync
 
         self.render: RenderAsync = RenderAsync(self)
         self.documents: DocumentsAsync = DocumentsAsync(self)
+        self.auth: AuthAsync = AuthAsync(self)
 
     # ------------------------------------------------------------------
     # Lifecycle

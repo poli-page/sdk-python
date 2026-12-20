@@ -30,7 +30,7 @@ The request body carries only `project`, `template`, `data`, `metadata`, `format
 
 ## Previews and inline HTML
 
-The API renders published templates only. To preview a template or render inline HTML while you design it, use the playground at [play.poli.page](https://play.poli.page). `client.documents.preview(id)` returns the stored HTML of a document you already rendered.
+The API renders published templates only. To preview a template or render inline HTML while you design it, use the playground at [play.poli.page](https://play.poli.page). `client.render.preview(input)` renders the paginated HTML of a published template and returns it with its page count, storing nothing; `client.documents.preview(id)` returns the stored HTML of a document you already rendered.
 
 ## Example
 

@@ -228,6 +228,7 @@ Configure without hard-coding:
 | `client.render.pdf(input)` | `bytes` | Render a PDF, return bytes |
 | `client.render.pdf_stream(input)` | context manager yielding `bytes` chunks | Render and stream the response |
 | `client.render.document(input)` | `DocumentDescriptor` | Render and return descriptor (skip auto-download) |
+| `client.render.preview(input)` | `DocumentPreviewResult` | Render paginated HTML and its page count, nothing stored |
 | `client.documents.get(id)` | `DocumentDescriptor` | Retrieve a stored document |
 | `client.documents.preview(id)` | `DocumentPreviewResult` | Stored document's paginated HTML |
 | `client.documents.thumbnails(id, options=None)` | `list[Thumbnail]` | Page thumbnails (JPEG/PNG/WebP, base64) |
@@ -236,6 +237,7 @@ Configure without hard-coding:
 | `client.documents.verify(sha256)` | `VerifyResult` | The stored documents whose PDF has this SHA-256 |
 | `client.documents.verify_bytes(data)` | `VerifyResult` | Hash bytes locally, then `verify` |
 | `client.documents.verify_file(path)` | `VerifyResult` | Hash a file locally (read in chunks), then `verify` |
+| `client.auth.whoami()` | `Identity` | The identity of the API key: its `auth`, `key` and `org` |
 | `render_to_file(client, input, path)` *(from `poli_page.fs`)* | `None` | Render and stream to disk |
 
 Every method above also exists on `AsyncPoliPage` (with `async def` / `await`); helpers are `poli_page.fs.async_render_to_file` and `AsyncDocumentDescriptor.download_pdf` (async). The async `verify_bytes` and `verify_file` hash in a worker thread, so the event loop stays free.

@@ -266,3 +266,13 @@ def _camel_to_snake(name: str) -> str:
             out.append("_")
         out.append(ch.lower())
     return "".join(out)
+
+
+def parse_page_count(header: str | None) -> int:
+    """The `X-Document-Page-Count` header as an int; `0` when missing or not a number."""
+    if header is None:
+        return 0
+    try:
+        return int(header)
+    except ValueError:
+        return 0
