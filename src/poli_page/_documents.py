@@ -19,7 +19,6 @@ import stat
 from typing import TYPE_CHECKING, Any, cast
 
 from poli_page._constants import (
-    HEADER_DOCUMENT_PAGE_COUNT,
     MESSAGE_IO_READ_ERROR,
     PATH_INTEGRITY_VERIFY,
     path_document,
@@ -28,7 +27,7 @@ from poli_page._constants import (
     path_document_thumbnails,
 )
 from poli_page._errors import PoliPageError
-from poli_page._transport import THUMBNAIL_WIRE_FIELDS, parse_page_count, to_wire
+from poli_page._transport import THUMBNAIL_WIRE_FIELDS, to_wire
 from poli_page.types import (
     AsyncDocumentDescriptor,
     DocumentDescriptor,
@@ -79,10 +78,11 @@ class DocumentsSync:
         response = self._client._request(  # pyright: ignore[reportPrivateUsage]
             "GET", path_document_preview(id), body=None, idempotency_key=None
         )
-        return DocumentPreviewResult(
-            html=response.text,
-            page_count=parse_page_count(response.headers.get(HEADER_DOCUMENT_PAGE_COUNT)),
+        from poli_page._render import (
+            _build_preview,  # pyright: ignore[reportPrivateUsage]
         )
+
+        return _build_preview(response)
 
     def thumbnails(self, id: str, options: ThumbnailOptions | None = None) -> list[Thumbnail]:
         """Generate per-page thumbnails (spec §6.3).
@@ -175,10 +175,11 @@ class DocumentsAsync:
         response = await self._client._request(  # pyright: ignore[reportPrivateUsage]
             "GET", path_document_preview(id), body=None, idempotency_key=None
         )
-        return DocumentPreviewResult(
-            html=response.text,
-            page_count=parse_page_count(response.headers.get(HEADER_DOCUMENT_PAGE_COUNT)),
+        from poli_page._render import (
+            _build_preview,  # pyright: ignore[reportPrivateUsage]
         )
+
+        return _build_preview(response)
 
     async def thumbnails(self, id: str, options: ThumbnailOptions | None = None) -> list[Thumbnail]:
         timeout, body = _thumbnails_request(options)
