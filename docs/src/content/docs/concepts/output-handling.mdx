@@ -68,6 +68,14 @@ pdf = doc.download_pdf()
 
 `presigned_pdf_url` has a 15-minute TTL. If it expires, call `documents.get(document_id)` to refresh.
 
+The descriptor also says how long the document itself is kept. `storage` is `"ephemeral"` or `"permanent"` (the organization's storage policy, set in the dashboard; read any other value as is). An ephemeral document is deleted at `delete_after` (ISO 8601; `None` for a permanent document), so an application that needs the PDF downloads it right after the render. After that time the API answers `410 DOCUMENT_GONE`; the SDK never compares `delete_after` with its own clock. Both fields are `None` on an API that does not send them yet.
+
+```python
+# An ephemeral document is gone from delete_after on; None means the API did not say.
+if doc.storage != "permanent":
+    pdf = doc.download_pdf()
+```
+
 ## Example
 
 ```python

@@ -85,6 +85,23 @@ class TestRenderDocument:
         assert doc.document_id == "doc_default"
 
     @respx.mock
+    async def test_async_descriptor_carries_delete_after_and_storage(self) -> None:
+        respx.post(f"{TEST_BASE_URL}/v1/render").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    **SAMPLE_RAW_DESCRIPTOR,
+                    "deleteAfter": "2026-12-27T10:00:00.000Z",
+                    "storage": "ephemeral",
+                },
+            )
+        )
+        async with AsyncPoliPage(api_key="pp_sandbox_abc", base_url=TEST_BASE_URL) as client:
+            doc = await client.render.document(PROJECT_MODE_INPUT)  # type: ignore[arg-type]
+        assert doc.delete_after == "2026-12-27T10:00:00.000Z"
+        assert doc.storage == "ephemeral"
+
+    @respx.mock
     async def test_download_pdf_returns_bytes(self) -> None:
         respx.post(f"{TEST_BASE_URL}/v1/render").mock(return_value=_descriptor_response())
         respx.get(PRESIGNED_URL).mock(return_value=_pdf_response())
