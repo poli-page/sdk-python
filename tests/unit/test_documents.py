@@ -89,6 +89,22 @@ class TestDocumentsGet:
         assert doc.template_slug == "invoice"
 
     @respx.mock
+    def test_descriptor_carries_delete_after_and_storage(self, client: PoliPage) -> None:
+        respx.get(f"{TEST_BASE_URL}/v1/documents/doc_abc123").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    **SAMPLE_RAW_DESCRIPTOR,
+                    "deleteAfter": "2026-12-27T10:00:00.000Z",
+                    "storage": "ephemeral",
+                },
+            )
+        )
+        doc = client.documents.get("doc_abc123")
+        assert doc.delete_after == "2026-12-27T10:00:00.000Z"
+        assert doc.storage == "ephemeral"
+
+    @respx.mock
     def test_url_encodes_special_chars(self, client: PoliPage) -> None:
         route = respx.get(f"{TEST_BASE_URL}/v1/documents/doc%2Fwith%2Fslashes").mock(
             return_value=httpx.Response(200, json=SAMPLE_RAW_DESCRIPTOR)

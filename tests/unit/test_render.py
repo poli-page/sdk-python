@@ -142,10 +142,16 @@ class TestRenderDocument:
             ({"deleteAfter": None, "storage": "permanent"}, None, "permanent"),
             # SDK spec §10: `storage` is an open set, an unknown value is kept as is.
             ({"deleteAfter": None, "storage": "archived"}, None, "archived"),
+            # The SDK never compares deleteAfter with its own clock: a past time is kept.
+            (
+                {"deleteAfter": "2000-01-01T00:00:00.000Z", "storage": "ephemeral"},
+                "2000-01-01T00:00:00.000Z",
+                "ephemeral",
+            ),
             # An API that does not send the fields yet: both read as None, never a default.
             ({}, None, None),
         ],
-        ids=["ephemeral", "permanent", "unknown-storage", "absent"],
+        ids=["ephemeral", "permanent", "unknown-storage", "past-delete-after", "absent"],
     )
     @respx.mock
     def test_descriptor_parses_delete_after_and_storage(
