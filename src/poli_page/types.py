@@ -276,6 +276,13 @@ class _DocumentDescriptorBase:
     metadata: RenderMetadata
     presigned_pdf_url: str
     expires_at: str
+    delete_after: str | None = None
+    """ISO 8601 time from which the document is deleted; `None` for a permanent document or
+    when the API does not send it. The SDK never compares it with its own clock: a deleted
+    document is the API's `410 DOCUMENT_GONE`."""
+    storage: str | None = None
+    """How the document is kept: `"ephemeral"` or `"permanent"` today, an open set (an
+    unknown value is returned as is); `None` when the API does not send it."""
 
 
 _NO_CLIENT_MESSAGE = (

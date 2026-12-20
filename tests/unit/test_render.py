@@ -131,6 +131,35 @@ class TestRenderDocument:
         assert_type(doc.environment, str)
         assert doc.environment == "staging"
 
+    @pytest.mark.parametrize(
+        ("overrides", "delete_after", "storage"),
+        [
+            (
+                {"deleteAfter": "2026-12-27T10:00:00.000Z", "storage": "ephemeral"},
+                "2026-12-27T10:00:00.000Z",
+                "ephemeral",
+            ),
+            ({"deleteAfter": None, "storage": "permanent"}, None, "permanent"),
+            # SDK spec §10: `storage` is an open set, an unknown value is kept as is.
+            ({"deleteAfter": None, "storage": "archived"}, None, "archived"),
+            # An API that does not send the fields yet: both read as None, never a default.
+            ({}, None, None),
+        ],
+        ids=["ephemeral", "permanent", "unknown-storage", "absent"],
+    )
+    @respx.mock
+    def test_descriptor_parses_delete_after_and_storage(
+        self,
+        client: PoliPage,
+        overrides: dict[str, object],
+        delete_after: str | None,
+        storage: str | None,
+    ) -> None:
+        respx.post(f"{TEST_BASE_URL}/v1/render").mock(return_value=_descriptor_response(overrides))
+        doc = client.render.document(PROJECT_MODE_INPUT)  # type: ignore[arg-type]
+        assert doc.delete_after == delete_after
+        assert doc.storage == storage
+
     def test_descriptor_has_no_version_field(self) -> None:
         from dataclasses import fields
 

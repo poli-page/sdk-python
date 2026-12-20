@@ -193,6 +193,9 @@ def _descriptor_init_kwargs(raw: dict[str, Any]) -> dict[str, Any]:
         "metadata": cast(RenderMetadata, snake.get("metadata") or {}),
         "presigned_pdf_url": cast(str, snake["presigned_pdf_url"]),
         "expires_at": cast(str, snake["expires_at"]),
+        # An API older than 0.26 sends neither: both read as None, never a default.
+        "delete_after": cast("str | None", snake.get("delete_after")),
+        "storage": cast("str | None", snake.get("storage")),
     }
 
 
