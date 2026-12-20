@@ -84,13 +84,61 @@ class RenderInput(TypedDict, total=False):
 
 @dataclass(frozen=True, slots=True)
 class DocumentPreviewResult:
-    """Result of `client.documents.preview(id)` (spec §6.2).
+    """Result of `client.documents.preview(id)` (spec §6.2) and `client.render.preview(input)`.
 
-    The stored HTML of a rendered document and its page count.
+    The paginated HTML of a document, stored or just rendered, and its page count.
     """
 
     html: str
     page_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class IdentityAuth:
+    """How the API key authenticated, in `Identity.auth` (`client.auth.whoami()`)."""
+
+    environment: str
+    expires_at: str | None
+    key_type: str
+    mode: str
+    projects: list[str] | None
+    role: str | None
+    service_account: dict[str, Any] | None
+
+
+@dataclass(frozen=True, slots=True)
+class IdentityKey:
+    """The API key itself, in `Identity.key`. The secret is never returned, only its `preview`."""
+
+    id: str
+    name: str
+    prefix: str
+    preview: str
+    created_at: str
+    last_used_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class IdentityOrg:
+    """The organization of the API key, in `Identity.org`."""
+
+    id: str
+    name: str
+    slug: str
+    tier: str
+    lifecycle_status: str
+
+
+@dataclass(frozen=True, slots=True)
+class Identity:
+    """Result of `client.auth.whoami()` (`GET /v1/me`): the identity of the API key.
+
+    Fields the SDK does not know (such as the API's `user`) are dropped.
+    """
+
+    auth: IdentityAuth
+    key: IdentityKey
+    org: IdentityOrg
 
 
 @dataclass(frozen=True, slots=True)

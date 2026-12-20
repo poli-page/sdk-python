@@ -1,8 +1,8 @@
 """`render.*` namespaces — sync and async (plan §3.1, §5).
 
 Two parallel classes: `RenderSync` consumes `PoliPage._request_json` and
-`_fetch_bytes`; `RenderAsync` does the same with `await`. The three spec
-methods (`pdf`, `pdf_stream`, `document`) appear on both with identical
+`_fetch_bytes`; `RenderAsync` does the same with `await`. The spec
+methods (`pdf`, `pdf_stream`, `document`, `preview`) appear on both with identical
 signatures modulo `async def` / `await`.
 
 Every render targets a stored project + template; input without a `project`
@@ -14,12 +14,20 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 from typing import TYPE_CHECKING, Any, cast
 
-from poli_page._constants import MESSAGE_PROJECT_REQUIRED, PATH_RENDER
+import httpx
+
+from poli_page._constants import (
+    HEADER_DOCUMENT_PAGE_COUNT,
+    MESSAGE_PROJECT_REQUIRED,
+    PATH_PREVIEW,
+    PATH_RENDER,
+)
 from poli_page._errors import PoliPageError
-from poli_page._transport import RENDER_WIRE_FIELDS, from_wire, to_wire
+from poli_page._transport import RENDER_WIRE_FIELDS, from_wire, parse_page_count, to_wire
 from poli_page.types import (
     AsyncDocumentDescriptor,
     DocumentDescriptor,
+    DocumentPreviewResult,
     Orientation,
     PageFormat,
     RenderInput,
@@ -52,6 +60,23 @@ class RenderSync:
             "POST", PATH_RENDER, body=body, idempotency_key=idempotency_key, timeout=timeout
         )
         return _build_descriptor(self._client, raw)
+
+    def preview(self, input: RenderInput) -> DocumentPreviewResult:
+        """Render paginated HTML and its page count, without storing anything.
+
+        Takes the same input as `document` (`project` required, rejected locally
+        otherwise). Wire response is `text/html`; page count rides the
+        `X-Document-Page-Count` header (`0` when missing or unparseable).
+        """
+        _require_project_mode(input)
+        response = self._client._request(  # pyright: ignore[reportPrivateUsage]
+            "POST",
+            PATH_PREVIEW,
+            body=to_wire(input, RENDER_WIRE_FIELDS),
+            idempotency_key=input.get("idempotency_key"),
+            timeout=input.get("timeout"),
+        )
+        return _build_preview(response)
 
     def pdf(self, input: RenderInput) -> bytes:
         """Render a PDF and return its raw bytes (two HTTP calls: render + download).
@@ -95,6 +120,17 @@ class RenderAsync:
         )
         return _build_async_descriptor(self._client, raw)
 
+    async def preview(self, input: RenderInput) -> DocumentPreviewResult:
+        _require_project_mode(input)
+        response = await self._client._request(  # pyright: ignore[reportPrivateUsage]
+            "POST",
+            PATH_PREVIEW,
+            body=to_wire(input, RENDER_WIRE_FIELDS),
+            idempotency_key=input.get("idempotency_key"),
+            timeout=input.get("timeout"),
+        )
+        return _build_preview(response)
+
     async def pdf(self, input: RenderInput) -> bytes:
         descriptor = await self.document(input)
         return await self._client._fetch_bytes(  # pyright: ignore[reportPrivateUsage]
@@ -125,6 +161,13 @@ def _require_project_mode(input: RenderInput) -> None:
     """
     if not input.get("project"):
         raise PoliPageError(MESSAGE_PROJECT_REQUIRED, code="PROJECT_REQUIRED_FOR_DOCUMENT")
+
+
+def _build_preview(response: httpx.Response) -> DocumentPreviewResult:
+    return DocumentPreviewResult(
+        html=response.text,
+        page_count=parse_page_count(response.headers.get(HEADER_DOCUMENT_PAGE_COUNT)),
+    )
 
 
 def _descriptor_init_kwargs(raw: dict[str, Any]) -> dict[str, Any]:

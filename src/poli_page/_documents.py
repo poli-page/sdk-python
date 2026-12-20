@@ -19,7 +19,6 @@ import stat
 from typing import TYPE_CHECKING, Any, cast
 
 from poli_page._constants import (
-    HEADER_DOCUMENT_PAGE_COUNT,
     MESSAGE_IO_READ_ERROR,
     PATH_INTEGRITY_VERIFY,
     path_document,
@@ -79,10 +78,11 @@ class DocumentsSync:
         response = self._client._request(  # pyright: ignore[reportPrivateUsage]
             "GET", path_document_preview(id), body=None, idempotency_key=None
         )
-        return DocumentPreviewResult(
-            html=response.text,
-            page_count=_parse_page_count(response.headers.get(HEADER_DOCUMENT_PAGE_COUNT)),
+        from poli_page._render import (
+            _build_preview,  # pyright: ignore[reportPrivateUsage]
         )
+
+        return _build_preview(response)
 
     def thumbnails(self, id: str, options: ThumbnailOptions | None = None) -> list[Thumbnail]:
         """Generate per-page thumbnails (spec §6.3).
@@ -175,10 +175,11 @@ class DocumentsAsync:
         response = await self._client._request(  # pyright: ignore[reportPrivateUsage]
             "GET", path_document_preview(id), body=None, idempotency_key=None
         )
-        return DocumentPreviewResult(
-            html=response.text,
-            page_count=_parse_page_count(response.headers.get(HEADER_DOCUMENT_PAGE_COUNT)),
+        from poli_page._render import (
+            _build_preview,  # pyright: ignore[reportPrivateUsage]
         )
+
+        return _build_preview(response)
 
     async def thumbnails(self, id: str, options: ThumbnailOptions | None = None) -> list[Thumbnail]:
         timeout, body = _thumbnails_request(options)
@@ -318,15 +319,6 @@ def _thumbnails_request(options: ThumbnailOptions | None) -> tuple[float | None,
     timeout = cast("float | None", opts_dict.get("timeout"))
     wire = to_wire(opts_dict, THUMBNAIL_WIRE_FIELDS)
     return timeout, ({"thumbnails": wire} if wire else {})
-
-
-def _parse_page_count(header: str | None) -> int:
-    if header is None:
-        return 0
-    try:
-        return int(header)
-    except ValueError:
-        return 0
 
 
 def _make_thumbnail(raw: dict[str, Any]) -> Thumbnail:

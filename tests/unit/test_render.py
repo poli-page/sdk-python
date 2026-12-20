@@ -382,15 +382,15 @@ class TestIdempotencyKeyAcrossRetries:
 
 
 class TestPublicSurface:
-    """Versions, the authenticated preview and inline HTML are gone from the API."""
+    """Versions and inline HTML are gone from the API; render.preview is back (v0.25.0)."""
 
-    def test_render_has_no_preview(self, client: PoliPage) -> None:
-        assert not hasattr(client.render, "preview")
+    def test_render_has_preview(self, client: PoliPage) -> None:
+        assert callable(client.render.preview)
 
-    def test_async_render_has_no_preview(self) -> None:
+    def test_async_render_has_preview(self) -> None:
         from poli_page import AsyncPoliPage
 
-        assert not hasattr(AsyncPoliPage(api_key="pp_sandbox_abc").render, "preview")
+        assert callable(AsyncPoliPage(api_key="pp_sandbox_abc").render.preview)
 
     def test_documents_preview_stays(self, client: PoliPage) -> None:
         assert callable(client.documents.preview)
