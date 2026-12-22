@@ -11,6 +11,7 @@ import {
   canonicalSlugs,
 } from './src/preset/index.js';
 import { withTheme } from './src/preset/theme/with-theme.js';
+import { rehypeInlineCodeBreaks } from './src/preset/theme/inline-code-breaks.js';
 
 // The preset lives at docs/src/preset/. It's vendored from the
 // sdk-docs-preset reference repo; see docs/src/preset/README.md.
@@ -24,8 +25,8 @@ const presetRoot = fileURLToPath(new URL('./src/preset', import.meta.url));
 // reads `requiredPages` when it runs, and `docs/src/preset/` stays untouched.
 PROFILES.sdk.requiredPages = PROFILES.sdk.requiredPages.filter((p) => p !== 'index.mdx');
 
-// The page-set lint, with the SDK profile (the default). It goes in both places:
-// `markdown.processor` lints `.md` pages, `mdx()` lints `.mdx` pages.
+// The page-set lint, with the SDK profile (the default). It goes in two places:
+// `markdown.processor` handles `.md` pages, `mdx()` handles `.mdx` pages.
 const lint = [enforcePageShape, canonicalSlugs];
 
 // Run `astro build` from this folder (`npm run build` in docs/): the preset
@@ -41,7 +42,10 @@ export default defineConfig({
     },
   },
   markdown: {
-    processor: unified({ remarkPlugins: lint }),
+    // The theme's inline-code breaks go here only: `.mdx` pages inherit this list, with
+    // what Starlight and Expressive Code add to it. `rehypePlugins` on `mdx()` would
+    // replace the whole list.
+    processor: unified({ remarkPlugins: lint, rehypePlugins: [rehypeInlineCodeBreaks] }),
   },
   integrations: [
     starlight(
