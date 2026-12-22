@@ -25,11 +25,9 @@ const presetRoot = fileURLToPath(new URL('./src/preset', import.meta.url));
 // reads `requiredPages` when it runs, and `docs/src/preset/` stays untouched.
 PROFILES.sdk.requiredPages = PROFILES.sdk.requiredPages.filter((p) => p !== 'index.mdx');
 
-// The page-set lint, with the SDK profile (the default), and the theme's inline-code
-// breaks. Both go in two places: `markdown.processor` handles `.md` pages, `mdx()`
-// handles `.mdx` pages.
+// The page-set lint, with the SDK profile (the default). It goes in two places:
+// `markdown.processor` handles `.md` pages, `mdx()` handles `.mdx` pages.
 const lint = [enforcePageShape, canonicalSlugs];
-const rehypePlugins = [rehypeInlineCodeBreaks];
 
 // Run `astro build` from this folder (`npm run build` in docs/): the preset
 // and the lint read the pages from the working directory.
@@ -44,7 +42,10 @@ export default defineConfig({
     },
   },
   markdown: {
-    processor: unified({ remarkPlugins: lint, rehypePlugins }),
+    // The theme's inline-code breaks go here only: `.mdx` pages inherit this list, with
+    // what Starlight and Expressive Code add to it. `rehypePlugins` on `mdx()` would
+    // replace the whole list.
+    processor: unified({ remarkPlugins: lint, rehypePlugins: [rehypeInlineCodeBreaks] }),
   },
   integrations: [
     starlight(
@@ -58,6 +59,6 @@ export default defineConfig({
       ),
     ),
     // After starlight(), so Starlight uses this mdx() instead of its own.
-    mdx({ optimize: true, gfm: true, remarkPlugins: lint, rehypePlugins }),
+    mdx({ optimize: true, gfm: true, remarkPlugins: lint }),
   ],
 });
