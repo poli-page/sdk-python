@@ -259,9 +259,8 @@ def test_passes_when_every_public_symbol_is_still_there(contract: Contract) -> N
         .replace("    def _request(self, path): ...\n", "    def added(self): ...\n")
         .replace("def _helper(): ...\n", "")
     )
-    sources = {**RELEASED, "_moved.py": client, "__init__.py": RELEASED["__init__.py"]}
-    del sources["_client.py"]
-    contract.write(sources)
+    sources = {name: source for name, source in RELEASED.items() if name != "_client.py"}
+    contract.write({**sources, "_moved.py": client})
     contract.pin_released("0.29.1")
     result = contract.check("0.29.1")
     assert result.returncode == 0, result.stderr

@@ -55,9 +55,9 @@ def members(name: str, classes: dict[str, ast.ClassDef]) -> dict[str, list[str]]
         if isinstance(node, Function) and node.name == "__init__":
             found["__init__"] = [f"({each})" for each in parameters(node)]
             for target in (t for child in ast.walk(node) for t in targets(child)):
-                text = ast.unparse(target)
-                if text.startswith("self.") and is_public(text[5:]) and text[5:].isidentifier():
-                    found[text[5:]] = [f".{text[5:]}"]
+                owner, _, attribute = ast.unparse(target).partition(".")
+                if owner == "self" and attribute.isidentifier() and is_public(attribute):
+                    found[attribute] = [f".{attribute}"]
         elif isinstance(node, Function):
             if is_public(node.name):
                 method = f".{node.name}"
