@@ -4,8 +4,9 @@
 Usage: scripts/public_symbols.py <repository> [<git revision>]
 
 Lists those of the checkout, or of a revision of it. `check-contract-version.sh` runs it on
-the last release and on the checkout, and compares the two lists. It reads the sources without importing them, with the standard library only:
-the Publish workflow runs it before it installs anything.
+the last release and on the checkout, and compares the two lists. It reads the sources
+without importing them, with the standard library only: the Publish workflow runs it before
+it installs anything.
 
 A symbol is a name of a public module (`poli_page.x`, `poli_page.fs.x`; `__all__` where a
 module has one), a parameter of its functions (`…(name)`), or a member of a public class,
@@ -54,9 +55,9 @@ def members(name: str, classes: dict[str, ast.ClassDef]) -> dict[str, list[str]]
         if isinstance(node, Function) and node.name == "__init__":
             found["__init__"] = [f"({each})" for each in parameters(node)]
             for target in (t for child in ast.walk(node) for t in targets(child)):
-                if isinstance(target, ast.Attribute) and ast.unparse(target.value) == "self":
-                    if is_public(target.attr):
-                        found[target.attr] = [f".{target.attr}"]
+                text = ast.unparse(target)
+                if text.startswith("self.") and is_public(text[5:]) and text[5:].isidentifier():
+                    found[text[5:]] = [f".{text[5:]}"]
         elif isinstance(node, Function):
             if is_public(node.name):
                 method = f".{node.name}"

@@ -113,7 +113,8 @@ Version numbers follow the Poli Page API's major.minor: see
 Releases are **manual**. There is no CI workflow that auto-publishes — by
 design. The only supported publishing path is `scripts/release.sh`.
 
-1. Bump version in `src/poli_page/_version.py` (`__version__ = "X.Y.Z"`).
+1. Check the version in `src/poli_page/_version.py` (`__version__ = "X.Y.Z"`):
+   `main` already carries the next one.
 2. Move `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`.
 3. Commit `chore(release): X.Y.Z`.
 4. From a clean main branch, run:
@@ -123,7 +124,8 @@ design. The only supported publishing path is `scripts/release.sh`.
    ./scripts/release.sh --testpypi  # publish to TestPyPI instead
    ```
    The script runs pre-flight checks (clean tree, on main, tag doesn't
-   exist, the pinned API contract has the version's major.minor), lint /
+   exist, the pinned API contract has the version's major.minor, no public
+   symbol of the last release is removed without a breaking bump), lint /
    typecheck / unit and contract tests, builds the wheel + sdist,
    inspects with `twine check`, prints contents + size, and asks you to
    confirm before publishing. On success, it creates a local `vX.Y.Z` tag.
