@@ -57,11 +57,13 @@ from poli_page import PoliPage
 
 client = PoliPage()  # picks up POLI_PAGE_API_KEY from the environment
 
-pdf = client.render.pdf({
-    "project": "billing",
-    "template": "invoice",
-    "data": {"invoiceNumber": "INV-001", "total": 1280},
-})
+pdf = client.render.pdf(
+    {
+        "project": "billing",
+        "template": "invoice",
+        "data": {"invoiceNumber": "INV-001", "total": 1280},
+    }
+)
 
 # `pdf` is a `bytes` object containing the PDF.
 print(f"Rendered {len(pdf)} bytes")
@@ -248,7 +250,6 @@ Configure without hard-coding:
 | -------- | ------- |
 | `POLI_PAGE_API_KEY` | Used when `api_key=` is omitted (or `None`) on the constructor; an explicit `api_key=""` raises `invalid_options` |
 | `POLI_PAGE_BASE_URL` | Used when `base_url=` is omitted (default `https://api.poli.page`) |
-| `POLI_PAGE_LOG` | `debug` / `info` / `warning` / `error` — sets the `poli_page` logger level on import |
 
 ## Methods
 
@@ -405,9 +406,7 @@ from poli_page import PoliPage
 
 client = PoliPage()
 
-pdf = client.render.pdf(
-    {"project": "billing", "template": "invoice", "data": {}, "timeout": 5.0}
-)
+pdf = client.render.pdf({"project": "billing", "template": "invoice", "data": {}, "timeout": 5.0})
 ```
 
 For full cancellation in async code, use standard `asyncio` task cancellation:
@@ -424,6 +423,7 @@ async def main():
         task = asyncio.create_task(
             client.render.pdf({"project": "billing", "template": "invoice", "data": {}})
         )
+        await asyncio.sleep(0)  # let the render start
         task.cancel()
         try:
             await task
@@ -446,13 +446,12 @@ Two complementary mechanisms:
 ```python
 import logging
 
-# Opt in to verbose request/response logs:
-logging.getLogger("poli_page").setLevel(logging.DEBUG)
-# Or via env var at import time:
-#   POLI_PAGE_LOG=debug python app.py
+logging.basicConfig()  # a handler, so the records are printed
+# Retries (when an `on_retry` hook is set) at INFO, terminal failures at ERROR:
+logging.getLogger("poli_page").setLevel(logging.INFO)
 ```
 
-One DEBUG line per HTTP attempt (`method url status duration_ms attempt`), one INFO line per retry, one ERROR line per terminal failure. Never logs the `Authorization` header or any field name matching `api_key` / `apiKey` / `token`.
+One INFO line per retry (only when an `on_retry` hook is set), one ERROR line per terminal failure, and a DEBUG record when a hook raises. A successful request logs nothing. The SDK puts no header and no API key in them.
 
 ### Hooks (`on_retry`, `on_error`)
 
@@ -489,6 +488,7 @@ import httpx
 
 from poli_page import PoliPage
 
+logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
 client = PoliPage(

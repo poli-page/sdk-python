@@ -9,6 +9,7 @@ import renderPdfStreamExample from '@examples/render_pdf_stream.py?raw';
 import renderToFileExample from '@examples/render_to_file.py?raw';
 import renderDocumentExample from '@examples/render_document.py?raw';
 import documentRetentionExample from '@examples/docs/document_retention.py?raw';
+import storedDocumentsExample from '@examples/docs/stored_documents.py?raw';
 
 The SDK gives you four ways to handle a rendered PDF: in-memory bytes, a streaming context manager, a write-to-disk helper, or a stored document on the server. Pick the one that matches how your code consumes the output.
 
@@ -50,7 +51,9 @@ The descriptor also says how long the document itself is kept. `storage` is `"ep
 
 ## Example
 
-<Code code={renderToFileExample} lang="python" />
+A stored document from render to deletion:
+
+<Code code={storedDocumentsExample} lang="python" />
 
 ## See also
 - [Cancellation](../../production/cancellation/)

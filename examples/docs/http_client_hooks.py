@@ -5,6 +5,7 @@ import httpx
 
 from poli_page import PoliPage
 
+logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
 client = PoliPage(
