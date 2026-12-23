@@ -3,6 +3,9 @@ title: Install
 description: How to install the Poli Page Python SDK with pip, uv, or Poetry.
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import clientExample from '@examples/docs/client.py?raw';
+
 The Poli Page Python SDK ships as `poli-page` on PyPI. It is type-checked, ships with `py.typed`, and requires Python 3.11 or later.
 
 ## Install with your package manager
@@ -21,12 +24,7 @@ The SDK targets Python 3.11 and tests against 3.11, 3.12, and 3.13 on Linux, mac
 
 ## Example
 
-```python
-import os
-from poli_page import PoliPage
-
-client = PoliPage(api_key=os.environ["POLI_PAGE_API_KEY"])
-```
+<Code code={clientExample} lang="python" />
 
 ## See also
 - [Quick start](../quick-start/)

@@ -38,6 +38,15 @@ every case must pass. Without `POLI_CONTRACT` the file fails. To run it,
 download that commit's `contract.json` and run
 `POLI_CONTRACT=<path to contract.json> pytest`.
 
+## Snippets
+
+A snippet of the README or of a docs page is a file under `examples/`. A docs
+page imports it (`?raw`); the README holds a copy under an
+`<!-- example: <file> -->` marker, so edit the file and copy it over.
+`tests/test_docs_examples.py` type-checks every example, runs it against the
+contract's answers (it needs `POLI_CONTRACT`, see above), and fails on an
+inline or outdated snippet in the pages it lists.
+
 ## API reference site
 
 The reference at https://docs.poli.page/reference/sdk/python/ is built

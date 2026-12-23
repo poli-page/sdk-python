@@ -3,17 +3,15 @@ title: Render input
 description: Every render names a published project and template by slug, plus the data that fills the template.
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import renderPdfExample from '@examples/render_pdf.py?raw';
+import renderOptionsExample from '@examples/docs/render_options.py?raw';
+
 Every render method (`render.pdf`, `render.pdf_stream`, `render.document`, and the `render_to_file` helper) takes the same input, the `RenderInput` `TypedDict` in the [types reference](../../reference/types/): a `project` slug, a `template` slug inside it, and a `data` mapping that fills the template's placeholders.
 
 ## Required fields
 
-```python
-pdf = client.render.pdf({
-    "project": "billing",
-    "template": "invoice",
-    "data": {"invoiceNumber": "INV-001", "total": 1280},
-})
-```
+<Code code={renderPdfExample} lang="python" />
 
 There is no version to pick: the API renders the project's copy published in the API key's environment (see [Authentication](../authentication/)). To render your own templates, publish the project to that environment first. Input without a `project` raises `PoliPageError(code="PROJECT_REQUIRED_FOR_DOCUMENT")` locally — no HTTP round-trip is wasted.
 
@@ -34,20 +32,7 @@ The API renders published templates only. To preview a template or render inline
 
 ## Example
 
-```python
-from poli_page import PoliPage
-
-client = PoliPage()
-
-invoice_pdf = client.render.pdf({
-    "project": "billing",
-    "template": "invoice",
-    "data": {"invoiceNumber": "INV-001", "total": 1280},
-    "format": "A4",
-    "orientation": "portrait",
-    "metadata": {"customer_id": "cust_123"},
-})
-```
+<Code code={renderOptionsExample} lang="python" />
 
 ## See also
 - [Output handling](../output-handling/)

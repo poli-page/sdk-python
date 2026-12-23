@@ -3,6 +3,9 @@ title: Configuration
 description: Per-client options for timeouts, retries, and observability hooks.
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import configurationExample from '@examples/docs/configuration.py?raw';
+
 The `PoliPage` and `AsyncPoliPage` constructors accept keyword-only arguments. Every parameter is optional — when `api_key` is omitted the SDK reads `POLI_PAGE_API_KEY` from the environment.
 
 ## Available options
@@ -17,19 +20,7 @@ The `PoliPage` and `AsyncPoliPage` constructors accept keyword-only arguments. E
 
 ## Example
 
-```python
-import os
-from poli_page import PoliPage
-
-client = PoliPage(
-    api_key=os.environ["POLI_PAGE_API_KEY"],
-    timeout=30.0,
-    max_retries=3,
-    retry_delay=0.25,
-    on_retry=lambda event: print(f"retry {event.attempt} in {event.delay_ms:.0f} ms"),
-    on_error=lambda err: print(f"failed: {err.code}"),
-)
-```
+<Code code={configurationExample} lang="python" />
 
 ## See also
 - [Authentication](../authentication/)
