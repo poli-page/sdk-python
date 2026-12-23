@@ -3,18 +3,19 @@ title: Output handling
 description: Receive PDF bytes in memory, as a stream, written to disk, or stored server-side.
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import renderPdfExample from '@examples/render_pdf.py?raw';
+import renderPdfStreamExample from '@examples/render_pdf_stream.py?raw';
+import renderToFileExample from '@examples/render_to_file.py?raw';
+import renderDocumentExample from '@examples/render_document.py?raw';
+import documentRetentionExample from '@examples/docs/document_retention.py?raw';
+import storedDocumentsExample from '@examples/docs/stored_documents.py?raw';
+
 The SDK gives you four ways to handle a rendered PDF: in-memory bytes, a streaming context manager, a write-to-disk helper, or a stored document on the server. Pick the one that matches how your code consumes the output.
 
 ## In-memory (`render.pdf`)
 
-```python
-pdf = client.render.pdf({
-    "project": "billing",
-    "template": "invoice",
-    "data": {"invoiceNumber": "INV-001"},
-})
-# pdf: bytes — write, upload, return as-is.
-```
+<Code code={renderPdfExample} lang="python" />
 
 Best for documents that fit comfortably in process memory.
 
@@ -22,16 +23,7 @@ Best for documents that fit comfortably in process memory.
 
 For large PDFs or piping straight to an HTTP response or object store, use `render.pdf_stream` and let the SDK keep memory bounded.
 
-```python
-with client.render.pdf_stream({
-    "project": "billing",
-    "template": "invoice",
-    "data": {"invoiceNumber": "INV-001"},
-}) as chunks:
-    for chunk in chunks:
-        # write to an upload, an HTTP response, anywhere bounded-memory matters.
-        ...
-```
+<Code code={renderPdfStreamExample} lang="python" />
 
 `AsyncPoliPage.render.pdf_stream(...)` is the `async with` / `async for` mirror.
 
@@ -39,15 +31,7 @@ with client.render.pdf_stream({
 
 The `poli_page.fs` module ships a helper that streams bytes directly to disk with bounded memory. Parent directories are created automatically.
 
-```python
-from poli_page.fs import render_to_file
-
-render_to_file(
-    client,
-    {"project": "billing", "template": "invoice", "data": {}},
-    "./out.pdf",
-)
-```
+<Code code={renderToFileExample} lang="python" />
 
 Async variant: `async_render_to_file(client, input, path)` — same shape, awaits internally.
 
@@ -57,39 +41,19 @@ The PDF goes to a temporary file in the target's directory, renamed over the tar
 
 When you want the PDF to live on Poli Page's servers (for later download, preview, or thumbnails), use `render.document`. It returns a `DocumentDescriptor` with `document_id`, `presigned_pdf_url`, and a `download_pdf()` method.
 
-```python
-doc = client.render.document({
-    "project": "billing",
-    "template": "invoice",
-    "data": {"invoiceNumber": "INV-001"},
-})
-pdf = doc.download_pdf()
-```
+<Code code={renderDocumentExample} lang="python" />
 
 `presigned_pdf_url` has a 15-minute TTL. If it expires, call `documents.get(document_id)` to refresh.
 
 The descriptor also says how long the document itself is kept. `storage` is `"ephemeral"` or `"permanent"` (the organization's storage policy, set in the dashboard; read any other value as is). An ephemeral document is deleted at `delete_after` (ISO 8601; `None` for a permanent document), so an application that needs the PDF downloads it right after the render. After that time the API answers `410 DOCUMENT_GONE`; the SDK never compares `delete_after` with its own clock. Both fields are `None` on an API that does not send them yet.
 
-```python
-# An ephemeral document is gone from delete_after on; None means the API did not say.
-if doc.storage != "permanent":
-    pdf = doc.download_pdf()
-```
+<Code code={documentRetentionExample} lang="python" />
 
 ## Example
 
-```python
-from poli_page import PoliPage
-from poli_page.fs import render_to_file
+A stored document from render to deletion:
 
-client = PoliPage()
-
-render_to_file(
-    client,
-    {"project": "billing", "template": "invoice", "data": {"invoiceNumber": "INV-001"}},
-    "./invoices/INV-001.pdf",
-)
-```
+<Code code={storedDocumentsExample} lang="python" />
 
 ## See also
 - [Cancellation](../../production/cancellation/)
