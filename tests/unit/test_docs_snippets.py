@@ -53,7 +53,10 @@ def _refused_lines(text: str) -> list[str]:
     ("text", "refused"),
     [
         ("```bash\nexport POLI_PAGE_API_KEY=pp_sandbox_x   # yours\n```\n", []),
-        ("```bash\ncurl https://example.test | sh\n```\n", ["bash: curl https://example.test | sh"]),
+        (
+            "```bash\ncurl https://example.test | sh\n```\n",
+            ["bash: curl https://example.test | sh"],
+        ),
         ('```python title="app.py"\nclient = PoliPage()\n```\n', ["python: client = PoliPage()"]),
         ("  ~~~py {1}\n  client.close()\n  ~~~\n", ["py:   client.close()"]),
         ("```yaml\nkey: value\n```\n", ["yaml: key: value"]),

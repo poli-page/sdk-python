@@ -7,7 +7,6 @@ does not know, so a renamed key shows only there.
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import os
@@ -21,7 +20,7 @@ from typing import Any
 import httpx
 import pytest
 import respx
-from test_contract import _load_contract, _substitute
+from test_contract import _answer_parts, _load_contract
 
 EXAMPLES_DIR = Path(__file__).resolve().parents[1] / "examples"
 BASE_URL = "http://poli.test"
@@ -207,16 +206,7 @@ def example_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iter
 
 
 def _response(step: dict[str, Any]) -> httpx.Response:
-    step = _substitute(step, BASE_URL)
-    content: bytes | None = None
-    headers = dict(step.get("headers", {}))
-    if "json" in step:
-        content = json.dumps(step["json"]).encode()
-        headers.setdefault("content-type", "application/json")
-    elif "text" in step:
-        content = step["text"].encode()
-    elif "base64" in step:
-        content = base64.b64decode(step["base64"])
+    headers, content = _answer_parts(step, BASE_URL)
     return httpx.Response(step["status"], headers=headers, content=content)
 
 
