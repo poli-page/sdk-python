@@ -59,6 +59,7 @@ class DocumentsSync:
         self._client = client
 
     def get(self, id: str) -> DocumentDescriptor:
+        """Retrieve a stored document, with a fresh `presigned_pdf_url` (15-minute TTL)."""
         raw = self._client._request_json(  # pyright: ignore[reportPrivateUsage]
             "GET", path_document(id), body=None, idempotency_key=None
         )

@@ -14,6 +14,9 @@ The census is the mirror's `census/census.py`, downloaded from the commit `api-c
 names: it compares the public methods, params and error codes that `surface.map` points it to
 with the contract, and fails on anything missing or extra.
 
+The reference pages are built from the same contract by `scripts/extract-api/main.py`; the
+mirror's `check-consumer.py docs` then checks their coverage.
+
 Locally: `POLI_CONTRACT=/path/to/contract.json pytest`. Without it the module fails.
 """
 
@@ -816,8 +819,8 @@ def _run_case(case: Mapping[str, Any], flavor: str) -> None:
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
-#: What `census.py` needs beside itself to read a Python SDK.
-_CENSUS_FILES = ("census.py", "queries/python.scm")
+#: The mirror's scripts: `census.py`, what it needs to read a Python SDK, and the docs check.
+_MIRROR_FILES = ("census/census.py", "census/queries/python.scm", "check-consumer.py")
 
 
 def _download(client: httpx.Client, url: str) -> bytes:
@@ -831,17 +834,17 @@ def _download(client: httpx.Client, url: str) -> bytes:
 
 
 @pytest.fixture(scope="module")
-def census_script(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """`census.py` of the pinned mirror commit, downloaded."""
+def mirror(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The scripts of the pinned mirror commit, downloaded."""
     commit = (_REPO_ROOT / "api-contract.pin").read_text(encoding="utf-8").split()[0]
-    base = f"https://raw.githubusercontent.com/poli-page/api-contract/{commit}/census"
-    directory = tmp_path_factory.mktemp("census")
-    (directory / "queries").mkdir()
+    base = f"https://raw.githubusercontent.com/poli-page/api-contract/{commit}"
+    directory = tmp_path_factory.mktemp("mirror")
+    (directory / "census" / "queries").mkdir(parents=True)
     # No custom transport: it would make httpx ignore `HTTPS_PROXY`.
     with httpx.Client(timeout=30) as client:
-        for name in _CENSUS_FILES:
+        for name in _MIRROR_FILES:
             (directory / name).write_bytes(_download(client, f"{base}/{name}"))
-    return directory / "census.py"
+    return directory
 
 
 @pytest.mark.parametrize(
@@ -890,6 +893,82 @@ def test_clients_hold_nothing_the_census_does_not_read(client: object, close: st
     options = {"base_url", "max_retries", "retry_delay", "timeout"}
     public = {name for name in dir(client) if not name.startswith("_")}
     assert public - options == {*surface["types"], close, "with_options"}
+
+
+# ---------------------------------------------------------------------------
+# Reference pages (scripts/extract-api/main.py, check-consumer.py docs)
+# ---------------------------------------------------------------------------
+
+#: What the extractor and `check-consumer.py docs` read, relative to the repo root.
+_DOCS_INPUTS = (
+    "src",
+    "scripts/extract-api",
+    "examples",
+    "docs/src/content/docs",
+    "surface.map",
+    "api-contract.pin",
+    "README.md",
+    "CHANGELOG.md",
+)
+
+
+def _copy_docs_inputs(root: Path) -> None:
+    # Without the generated (gitignored) pages: the extractor run under test writes them.
+    ignore = shutil.ignore_patterns("reference", "__pycache__")
+    for name in _DOCS_INPUTS:
+        source, target = _REPO_ROOT / name, root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            shutil.copytree(source, target, ignore=ignore)
+        else:
+            shutil.copy(source, target)
+
+
+def _extract(root: Path, contract: str | None) -> subprocess.CompletedProcess[str]:
+    """Runs the extractor of the copy at `root`; it downloads the pinned contract without one."""
+    env = {key: value for key, value in os.environ.items() if key != "POLI_CONTRACT"}
+    if contract:
+        env["POLI_CONTRACT"] = contract
+    return subprocess.run(
+        [sys.executable, str(root / "scripts" / "extract-api" / "main.py")],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _git_history(tmp: Path) -> str:
+    """A git directory with the releases, which `check-consumer.py docs` reads.
+
+    The repo's own, unless it is shallow (CI's checkout) or missing: then a clone.
+    """
+    run = subprocess.run(
+        ["git", "rev-parse", "--is-shallow-repository", "--absolute-git-dir"],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if run.returncode == 0:
+        shallow, git_dir = run.stdout.splitlines()
+        if shallow == "false":
+            return git_dir
+    clone = tmp / "history"
+    url = "https://github.com/poli-page/sdk-python"
+    subprocess.run(["git", "clone", "--no-checkout", "--quiet", url, str(clone)], check=True)
+    return str(clone / ".git")
+
+
+def _page_slug(method: str) -> str:
+    """The page name `check-consumer.py docs` expects for a contract method."""
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", method).replace(".", "-").lower()
+
+
+def _table(page: str, prop: str) -> list[dict[str, Any]]:
+    """The rows of the page's `ParamsTable` (`params`) or `ErrorTable` (`errors`) blocks."""
+    found = re.findall(rf"^<\w+Table {prop}=\{{(.*)\}} />$", page, re.MULTILINE)
+    return [row for rows in found for row in cast(list[dict[str, Any]], json.loads(rows))]
 
 
 # ---------------------------------------------------------------------------
@@ -1016,7 +1095,7 @@ else:
         ],
     )
     def test_census(
-        census_script: Path,
+        mirror: Path,
         tmp_path: Path,
         module: str | None,
         type_name: str | None,
@@ -1032,7 +1111,7 @@ else:
             fake = f"{header}    def fake_method(self) -> None: ...\n\n"
             path.write_text(source.replace(header, fake), encoding="utf-8")
         run = subprocess.run(
-            [sys.executable, str(census_script)],
+            [sys.executable, str(mirror / "census" / "census.py")],
             cwd=tmp_path,
             env={**os.environ, "POLI_CONTRACT": CENSUS_CONTRACT},
             capture_output=True,
@@ -1041,6 +1120,96 @@ else:
         )
         assert run.stdout.splitlines() == problems, run.stderr
         assert run.returncode == (1 if problems else 0), run.stderr
+
+    @pytest.fixture(scope="module")
+    def reference(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """A copy of the repo's docs inputs, with the reference pages extracted."""
+        root = tmp_path_factory.mktemp("reference")
+        _copy_docs_inputs(root)
+        run = _extract(root, CENSUS_CONTRACT)
+        assert run.returncode == 0, run.stderr
+        return root
+
+    def test_docs_coverage(mirror: Path, reference: Path, tmp_path: Path) -> None:
+        run = subprocess.run(
+            [sys.executable, str(mirror / "check-consumer.py"), "docs"],
+            cwd=reference,
+            env={**os.environ, "POLI_CONTRACT": CENSUS_CONTRACT, "GIT_DIR": _git_history(tmp_path)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert run.stdout.splitlines() == [], run.stderr
+        assert run.returncode == 0, run.stderr
+
+    @pytest.mark.parametrize("method", CONTRACT["sdkMethods"], ids=lambda m: m["method"])
+    def test_method_page_follows_the_contract(method: dict[str, Any], reference: Path) -> None:
+        pages = reference / "docs" / "src" / "content" / "docs" / "reference" / "methods"
+        page = (pages / f"{_page_slug(method['method'])}.mdx").read_text(encoding="utf-8")
+        surface = json.loads((_REPO_ROOT / "surface.map").read_text(encoding="utf-8"))
+        rows = _table(page, "params")
+        # A param is its own row, a field of a `TypedDict` row, or the type `surface.map` maps.
+        named = {row["name"].rpartition(".")[2] for row in rows}
+        named |= {
+            param
+            for type_name, param in surface["params"].items()
+            if any(type_name in row["type"] for row in rows)
+        }
+        assert [p["name"] for p in method["params"] if p["name"] not in named] == []
+        codes = {
+            row["code"]
+            for row in CONTRACT["errors"]
+            if f"{row['method']} {row['route']}" == method["route"]
+        }
+        assert codes, method["route"]
+        assert sorted(codes - {row["code"] for row in _table(page, "errors")}) == []
+
+    def test_errors_page_lists_the_contract_codes(reference: Path) -> None:
+        directory = reference / "docs" / "src" / "content" / "docs" / "reference"
+        rows = _table((directory / "errors.mdx").read_text(encoding="utf-8"), "errors")
+        sdk_codes = set(POLICY["sdkErrors"]) - (set() if RUNS_CANCELLATION else {"aborted"})
+        expected = {*POLICY["apiCodes"], *CONTRACT["reservedCodes"], *sdk_codes}
+        assert sorted(row["code"] for row in rows) == sorted(expected)
+        assert [row["code"] for row in rows if not row["when"]] == []
+        meta = json.loads((directory / "_meta.json").read_text(encoding="utf-8"))
+        assert sorted(entry["code"] for entry in meta["errors"]) == sorted(expected)
+
+    def _extra_code(contract: dict[str, Any]) -> None:
+        contract["policy"]["apiCodes"]["FAKE_CODE"] = 400
+
+    def _extra_param(contract: dict[str, Any]) -> None:
+        method = next(m for m in contract["sdkMethods"] if m["method"] == "render.pdf")
+        method["params"].append({"name": "watermark", "required": False, "type": "string"})
+
+    def _extra_method(contract: dict[str, Any]) -> None:
+        method = {"method": "documents.archive", "params": [], "route": "POST /v1/archive"}
+        contract["sdkMethods"].append(method)
+
+    @pytest.mark.parametrize(
+        ("edit", "missing"),
+        [
+            pytest.param(_extra_code, "FAKE_CODE", id="a code without a description"),
+            pytest.param(_extra_param, "watermark", id="a param the SDK lacks"),
+            pytest.param(_extra_method, "documents.archive", id="a method the SDK lacks"),
+        ],
+    )
+    def test_extractor_fails_on_what_the_sdk_lacks(
+        edit: Callable[[dict[str, Any]], None], missing: str, tmp_path: Path
+    ) -> None:
+        _copy_docs_inputs(tmp_path)
+        contract = json.loads(Path(CENSUS_CONTRACT).read_text(encoding="utf-8"))
+        edit(contract)
+        edited = tmp_path / "contract.json"
+        edited.write_text(json.dumps(contract), encoding="utf-8")
+        run = _extract(tmp_path, str(edited))
+        assert run.returncode == 1, run.stderr
+        assert missing in run.stderr
+
+    def test_extractor_downloads_the_pinned_contract(tmp_path: Path) -> None:
+        # The docs workflow sets no POLI_CONTRACT.
+        _copy_docs_inputs(tmp_path)
+        run = _extract(tmp_path, None)
+        assert run.returncode == 0, run.stderr
 
     # Keep this test after `test_case`: pytest runs a module's tests in file order.
     def test_every_case_passed() -> None:
