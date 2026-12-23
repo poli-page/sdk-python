@@ -7,8 +7,12 @@ recorded requests, the `on_request` / `on_retry` events and the normalized resul
 case's `expect`. Timing is checked as lower bounds, measured on the server. Each case runs
 against both clients, `PoliPage` and `AsyncPoliPage`.
 
-Every case must pass: the last test compares the ids that passed with the ids the contract
-lists for this SDK, so it fails after a filtered run that leaves some out.
+Every case must pass: `test_every_case_passed` compares the ids that passed with the ids the
+contract lists for this SDK, so it fails after a filtered run that leaves some out.
+
+The census is the mirror's `census/census.py`, downloaded from the commit `api-contract.pin`
+names: it compares the public methods, params and error codes that `surface.map` points it to
+with the contract, and fails on anything missing or extra.
 
 Locally: `POLI_CONTRACT=/path/to/contract.json pytest`. Without it the module fails.
 """
@@ -23,7 +27,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -31,6 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
 
+import httpx
 import pytest
 
 from poli_page import (
@@ -70,10 +78,10 @@ from poli_page.types import (
 )
 
 # ---------------------------------------------------------------------------
-# Contract format 3 (README of poli-page/api-contract)
+# Contract format 4 (README of poli-page/api-contract)
 # ---------------------------------------------------------------------------
 
-KNOWN_FORMAT_VERSION = 3
+KNOWN_FORMAT_VERSION = 4
 
 #: This SDK's name in `policy.cancellationSdks`.
 SDK_NAME = "python"
@@ -803,6 +811,30 @@ def _run_case(case: Mapping[str, Any], flavor: str) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Census (census/ of the mirror)
+# ---------------------------------------------------------------------------
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+#: What `census.py` needs beside itself to read a Python SDK.
+_CENSUS_FILES = ("census.py", "queries/python.scm")
+
+
+@pytest.fixture(scope="module")
+def census_script(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """`census.py` of the pinned mirror commit, downloaded."""
+    commit = (_REPO_ROOT / "api-contract.pin").read_text(encoding="utf-8").split()[0]
+    base = f"https://raw.githubusercontent.com/poli-page/api-contract/{commit}/census"
+    directory = tmp_path_factory.mktemp("census")
+    (directory / "queries").mkdir()
+    with httpx.Client(transport=httpx.HTTPTransport(retries=3)) as client:
+        for name in _CENSUS_FILES:
+            response = client.get(f"{base}/{name}").raise_for_status()
+            (directory / name).write_bytes(response.content)
+    return directory / "census.py"
+
+
+# ---------------------------------------------------------------------------
 # Suite
 # ---------------------------------------------------------------------------
 
@@ -818,6 +850,8 @@ if not _CONTRACT_PATH:
 
 else:
     CONTRACT = _load_contract(_CONTRACT_PATH)
+    #: Absolute: the census runs from a copy of the sources.
+    CENSUS_CONTRACT = str(Path(_CONTRACT_PATH).resolve())
     POLICY = cast(dict[str, Any], CONTRACT["policy"])
     ALL_CASES = cast(list[dict[str, Any]], CONTRACT["cases"])
     SDK_CASES = [c for c in ALL_CASES if c.get("kind") == "sdk"]
@@ -904,6 +938,51 @@ else:
         monkeypatch.setenv("POLI_PAGE_BASE_URL", "http://127.0.0.1:9")
         _run_case(case, flavor)
         PASSED.add((case["id"], flavor))
+
+    @pytest.mark.parametrize(
+        ("module", "type_name", "problems"),
+        [
+            pytest.param(None, None, [], id="the SDK as it is"),
+            pytest.param(
+                "_render.py",
+                "RenderSync",
+                ["RenderSync: extra method render.fake_method"],
+                id="a fake sync method",
+            ),
+            pytest.param(
+                "_documents.py",
+                "DocumentsAsync",
+                ["DocumentsAsync: extra method documents.fake_method"],
+                id="a fake async method",
+            ),
+        ],
+    )
+    def test_census(
+        census_script: Path,
+        tmp_path: Path,
+        module: str | None,
+        type_name: str | None,
+        problems: list[str],
+    ) -> None:
+        shutil.copytree(_REPO_ROOT / "src", tmp_path / "src")
+        shutil.copy(_REPO_ROOT / "surface.map", tmp_path)
+        if module:
+            path = tmp_path / "src" / "poli_page" / module
+            source = path.read_text(encoding="utf-8")
+            header = f"class {type_name}:\n"
+            assert header in source
+            fake = f"{header}    def fake_method(self) -> None: ...\n\n"
+            path.write_text(source.replace(header, fake), encoding="utf-8")
+        run = subprocess.run(
+            [sys.executable, str(census_script)],
+            cwd=tmp_path,
+            env={**os.environ, "POLI_CONTRACT": CENSUS_CONTRACT},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert run.stdout.splitlines() == problems, run.stderr
+        assert run.returncode == (1 if problems else 0), run.stderr
 
     # Keep this test after `test_case`: pytest runs a module's tests in file order.
     def test_every_case_passed() -> None:

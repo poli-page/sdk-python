@@ -5,6 +5,10 @@ description: Upgrade guides for moving between breaking versions of the Python S
 
 This page tracks breaking changes between versions of `poli-page`. For the full per-release diff, see the [changelog](../changelog/).
 
+## From 0.19.0 to 0.29.0
+
+- `error_codes.ABORTED` and `error_codes.UNKNOWN_ERROR` are removed: they are not codes of the API contract. The SDK never raised `aborted`; where `err.code` can still be `"unknown_error"`, compare with the string. The full guide is in [`MIGRATION.md` in the repo](https://github.com/poli-page/sdk-python/blob/main/MIGRATION.md).
+
 ## From 0.11.0 to 0.13.0
 
 The SDK now shares its major.minor with the Poli Page API, so there is no 0.12. This release follows the [Poli Page API contract](https://github.com/poli-page/api-contract) v0.13.0. The full guide is in [`MIGRATION.md` in the repo](https://github.com/poli-page/sdk-python/blob/main/MIGRATION.md).
