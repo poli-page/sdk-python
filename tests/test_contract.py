@@ -342,6 +342,21 @@ def _substitute(value: Any, mock: str) -> Any:
 # ---------------------------------------------------------------------------
 
 
+def _answer_parts(step: Mapping[str, Any], mock: str) -> tuple[dict[str, str], bytes | None]:
+    """The headers and body a case step answers with."""
+    headers = cast(dict[str, str], _substitute(step.get("headers", {}), mock))
+    body: bytes | None = None
+    if "json" in step:
+        body = json.dumps(_substitute(step["json"], mock)).encode()
+        if not any(name.lower() == "content-type" for name in headers):
+            headers["Content-Type"] = "application/json"
+    elif "text" in step:
+        body = cast(str, step["text"]).encode()
+    elif "base64" in step:
+        body = base64.b64decode(cast(str, step["base64"]))
+    return headers, body
+
+
 class RecordedRequest:
     __slots__ = ("at", "body", "headers", "method", "path")
 
@@ -425,17 +440,7 @@ class MockServer:
                     self._answer(step)
 
             def _answer(self, step: Mapping[str, Any]) -> None:
-                headers = cast(dict[str, str], _substitute(step.get("headers", {}), server.origin))
-                has_type = any(name.lower() == "content-type" for name in headers)
-                body: bytes | None = None
-                if "json" in step:
-                    body = json.dumps(_substitute(step["json"], server.origin)).encode()
-                    if not has_type:
-                        headers["Content-Type"] = "application/json"
-                elif "text" in step:
-                    body = cast(str, step["text"]).encode()
-                elif "base64" in step:
-                    body = base64.b64decode(cast(str, step["base64"]))
+                headers, body = _answer_parts(step, server.origin)
                 self.send_response(cast(int, step["status"]))
                 for name, value in headers.items():
                     self.send_header(name, value)

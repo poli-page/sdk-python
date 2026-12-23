@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
     [
         # tests/test_contract.py and the release scripts, all shipped, send the reader to it.
         "/api-contract.pin",
-        # tests/test_docs_examples.py, shipped too, reads the examples and the docs pages.
+        # The shipped tests of the examples read these and the docs pages.
         "/examples",
         "/docs/src/content/docs",
     ],

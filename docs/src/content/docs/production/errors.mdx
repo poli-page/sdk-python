@@ -4,6 +4,9 @@ description: How the Poli Page Python SDK surfaces failures and how to handle ea
 ---
 
 import ErrorTable from '@preset/components/ErrorTable.astro';
+import { Code } from '@astrojs/starlight/components';
+import errorsHierarchy from '@examples/docs/errors_hierarchy.py?raw';
+import errorsExample from '@examples/docs/errors_example.py?raw';
 
 Every failure raised by the SDK is an instance of `PoliPageError` or one of its subclasses. The `code` attribute tells you what went wrong; the `request_id` attribute is what to quote when filing a support ticket.
 
@@ -11,16 +14,7 @@ Every failure raised by the SDK is an instance of `PoliPageError` or one of its 
 
 `PoliPageError` is the base catch-all. Two transport-level branches (`APIConnectionError` and its `APITimeoutError` subclass) and one HTTP-status branch (`APIStatusError`, with per-status subclasses like `RateLimitError`, `NotFoundError`, `BadRequestError`) cover every failure mode.
 
-```python
-from poli_page import PoliPage, PoliPageError
-
-client = PoliPage()
-
-try:
-    client.render.pdf({"project": "billing", "template": "invoice", "data": {}})
-except PoliPageError as err:
-    print(err.code, err.request_id, err.message)
-```
+<Code code={errorsHierarchy} lang="python" />
 
 ## SDK-internal codes
 
@@ -66,25 +60,7 @@ The full list of API codes lives in [the reference](../../reference/errors/).
 
 ## Example
 
-```python
-from poli_page import PoliPage, PoliPageError, RateLimitError
-
-client = PoliPage()
-
-try:
-    pdf = client.render.pdf({
-        "project": "billing",
-        "template": "invoice",
-        "data": {"invoiceNumber": "INV-001", "total": 1280},
-    })
-except RateLimitError:
-    # RATE_LIMIT_EXCEEDED outlasted the retries, or QUOTA_EXCEEDED / OVERAGE_CAP_EXCEEDED,
-    # which the SDK never retries: queue the job for later.
-    pdf = None
-except PoliPageError as err:
-    print(f"render failed: {err.code} ({err.request_id})")
-    raise
-```
+<Code code={errorsExample} lang="python" />
 
 ## See also
 - [Retries and idempotency](../retries-and-idempotency/)

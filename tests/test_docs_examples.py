@@ -29,6 +29,11 @@ PAGES = (
     f"{DOCS}/concepts/output-handling.mdx",
     f"{DOCS}/concepts/render-modes.mdx",
     f"{DOCS}/getting-started/install.mdx",
+    f"{DOCS}/getting-started/quick-start.mdx",
+    f"{DOCS}/production/cancellation.mdx",
+    f"{DOCS}/production/errors.mdx",
+    f"{DOCS}/production/observability.mdx",
+    f"{DOCS}/production/retries-and-idempotency.mdx",
 )
 EXAMPLES = sorted(
     path.relative_to(REPO_ROOT).as_posix() for path in REPO_ROOT.glob("examples/**/*.py")
@@ -39,6 +44,7 @@ ALLOWED_LINES: dict[str, tuple[str, ...]] = {
     "bash": (
         r"(pip install|uv add|poetry add) poli-page",
         r"python demo/(sync|async)_demo\.py",
+        r"export POLI_PAGE_API_KEY=pp_sandbox_x",
     ),
     "json": (),
     "yaml": (),
@@ -147,9 +153,11 @@ def test_example_runs(example: str, tmp_path: Path) -> None:
                 **os.environ,
                 "POLI_PAGE_API_KEY": TEST_API_KEY,
                 "POLI_PAGE_BASE_URL": server.origin,
+                # Redirected output on Windows: an example must print what cp1252 can encode.
+                "PYTHONIOENCODING": "cp1252",
             },
             capture_output=True,
-            text=True,
+            encoding="cp1252",
             timeout=60,
         )
     finally:

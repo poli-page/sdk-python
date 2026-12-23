@@ -34,8 +34,10 @@ CI also runs `tests/test_contract.py` against the
 [Poli Page API contract](https://github.com/poli-page/api-contract), pinned by
 commit in `api-contract.pin`: every SDK case of `contract.json` runs
 against a local mock server, with both the sync and the async client, and
-every case must pass. Without `POLI_CONTRACT` the file fails. To run it,
-download that commit's `contract.json` and run
+every case must pass. `tests/test_examples.py` and
+`tests/test_docs_examples.py`, which run the files of `examples/`, take their
+answers from the same `contract.json`. Without `POLI_CONTRACT` these three
+files fail. To run them, download that commit's `contract.json` and run
 `POLI_CONTRACT=<path to contract.json> pytest`.
 
 ## Snippets
