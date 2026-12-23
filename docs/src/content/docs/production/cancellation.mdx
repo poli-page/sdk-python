@@ -14,6 +14,8 @@ The synchronous `PoliPage` client cancels via the per-request `timeout` paramete
 
 The constructor's `timeout` argument (seconds) is the only sync-side cancellation primitive. A request that overruns it surfaces as `APITimeoutError` (subclass of `APIConnectionError`) with `code="timeout"`.
 
+The timeout bounds one attempt, and a timed-out attempt is retried (`max_retries` is 2 by default), so this example turns the retries off.
+
 <Code code={cancellationSyncTimeout} lang="python" />
 
 ## Async cancellation via task cancellation

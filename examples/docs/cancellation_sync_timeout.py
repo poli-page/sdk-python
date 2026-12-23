@@ -1,6 +1,6 @@
 from poli_page import PoliPage, APITimeoutError
 
-client = PoliPage(timeout=5.0)
+client = PoliPage(timeout=5.0, max_retries=0)
 
 try:
     pdf = client.render.pdf({

@@ -7,12 +7,13 @@ does not know, so a renamed key shows only there.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
 import runpy
-from collections.abc import Iterator
+from collections.abc import Awaitable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,8 @@ DOCUMENT_ID = "doc_abc123"
 
 #: An attempt that times out, as no answer of the contract can without waiting.
 TIMEOUT: dict[str, Any] = {"fault": "timeout"}
+#: An attempt that never answers, for the deadline of the caller to cut (async clients only).
+HANG: dict[str, Any] = {"fault": "hang"}
 #: The PDF the presigned URL of a descriptor answers.
 PDF = ("render.pdf.ok", 1)
 
@@ -64,6 +67,8 @@ class Run:
     output: str | None = None
     raises: str | None = None
     idempotency_key: str | None = None
+    #: Seconds httpx gives the first request.
+    attempt_timeout: float | None = None
 
 
 RENDERED = (_render(INVOICE), DOWNLOAD)
@@ -118,13 +123,20 @@ RUNS = [
     Run("docs/cancellation_sync_timeout.py", ("render.pdf.ok",), RENDERED, output=""),
     Run(
         "docs/cancellation_sync_timeout.py",
-        (TIMEOUT,) * 3,
-        TIMED_OUT,
+        (TIMEOUT,),
+        (_render(INVOICE),),
         output="render took longer than 5 seconds\n",
     ),
     Run("docs/cancellation_async_deadline.py", ("render.pdf.ok",), RENDERED),
+    Run(
+        "docs/cancellation_async_deadline.py",
+        (HANG,),
+        (_render(INVOICE),),
+        raises="TimeoutError",
+    ),
     Run("docs/cancellation_example.py", ("render.pdf.ok",), RENDERED, output=""),
     Run("docs/cancellation_example.py", (TIMEOUT,) * 3, TIMED_OUT, output="cancelled\n"),
+    Run("docs/cancellation_example.py", (HANG,), (_render(INVOICE),), output="cancelled\n"),
     Run(
         "docs/errors_hierarchy.py",
         ("error.render.pdf.400.empty-document",),
@@ -153,6 +165,7 @@ RUNS = [
             r"→ POST http://poli\.test/v1/render\n← 200 in \d+ms\n"
             r"→ GET http://poli\.test/storage/\S+\n← 200 in \d+ms\n"
         ),
+        attempt_timeout=60.0,
     ),
     Run(
         "docs/observability_hooks.py",
@@ -210,6 +223,11 @@ def _response(step: dict[str, Any]) -> httpx.Response:
     return httpx.Response(step["status"], headers=headers, content=content)
 
 
+async def _never_answer() -> httpx.Response:
+    await asyncio.sleep(5)
+    raise AssertionError("no deadline cut the attempt")
+
+
 def _steps(
     answers: tuple[Answer, ...], cases: dict[str, list[dict[str, Any]]]
 ) -> list[dict[str, Any]]:
@@ -229,13 +247,20 @@ def test_example_runs(
     run: Run,
     cases: dict[str, list[dict[str, Any]]],
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    if HANG in run.answers:
+        wait_for = asyncio.wait_for
+        # The example's own deadline, shortened so the test does not wait it out.
+        monkeypatch.setattr(asyncio, "wait_for", lambda aw, timeout: wait_for(aw, 0.05))
     steps = _steps(run.answers, cases)
     sent: list[httpx.Request] = []
 
-    def answer(request: httpx.Request) -> httpx.Response:
+    def answer(request: httpx.Request) -> httpx.Response | Awaitable[httpx.Response]:
         sent.append(request)
         step = steps[len(sent) - 1]
+        if step == HANG:
+            return _never_answer()
         if step == TIMEOUT:
             raise httpx.ReadTimeout("timed out", request=request)
         return _response(step)
@@ -259,6 +284,19 @@ def test_example_runs(
         assert re.fullmatch(run.output, out), out
     if run.idempotency_key is not None:
         assert sent[0].headers["Idempotency-Key"] == run.idempotency_key
+    if run.attempt_timeout is not None:
+        assert sent[0].extensions["timeout"]["read"] == run.attempt_timeout
+
+
+def test_logging_example_shows_the_sdk_info_records(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # pytest's own root handlers would make `basicConfig` a no-op.
+    with monkeypatch.context() as patch:
+        patch.setattr(logging.root, "handlers", [])
+        runpy.run_path(str(EXAMPLES_DIR / "docs/observability_logging.py"))
+        logging.getLogger("poli_page").info("retrying")
+    assert "INFO:poli_page:retrying" in capsys.readouterr().err
 
 
 def test_every_example_has_a_run() -> None:

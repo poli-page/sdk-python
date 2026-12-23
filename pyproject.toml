@@ -62,12 +62,14 @@ pattern = '__version__ = "(?P<version>[^"]+)"'
 packages = ["src/poli_page"]
 
 [tool.hatch.build.targets.sdist]
-# Keep the source tarball minimal — code, tests, docs, and the demo for
-# reproducibility; exclude repo-internal tooling.
+# Keep the source tarball minimal — code, tests, docs, the demo, and what the
+# tests read, for reproducibility; exclude repo-internal tooling.
 include = [
     "/src",
     "/tests",
     "/demo",
+    "/examples",
+    "/docs/src/content/docs",
     "/scripts",
     "/.github/workflows/ci.yml",
     "/.github/workflows/publish.yml",

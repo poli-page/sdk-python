@@ -12,7 +12,10 @@ def on_response(response: httpx.Response) -> None:
     elapsed_ms = (time.perf_counter() - response.request.extensions["started_at"]) * 1000
     print(f"← {response.status_code} in {elapsed_ms:.0f}ms")
 
-http = httpx.Client(event_hooks={"request": [on_request], "response": [on_response]})
+http = httpx.Client(
+    timeout=60.0,  # an injected client keeps its own timeout, and httpx's default is 5 s
+    event_hooks={"request": [on_request], "response": [on_response]},
+)
 client = PoliPage(http_client=http)
 
 pdf = client.render.pdf({
