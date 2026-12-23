@@ -162,8 +162,8 @@ RUNS = [
         ("render.pdf.ok",),
         RENDERED,
         output=(
-            r"→ POST http://poli\.test/v1/render\n← 200 in \d+ms\n"
-            r"→ GET http://poli\.test/storage/\S+\n← 200 in \d+ms\n"
+            r"-> POST http://poli\.test/v1/render\n<- 200 in \d+ms\n"
+            r"-> GET http://poli\.test/storage/\S+\n<- 200 in \d+ms\n"
         ),
         attempt_timeout=60.0,
     ),
@@ -172,9 +172,9 @@ RUNS = [
         ("error.render.pdf.503.publish-in-progress",),
         TIMED_OUT,
         output=(
-            r"↻ retry attempt=2 in 1000 ms: PUBLISH_IN_PROGRESS\n"
-            r"↻ retry attempt=3 in 1000 ms: PUBLISH_IN_PROGRESS\n"
-            r"✗ PUBLISH_IN_PROGRESS req_\S+_3: PUBLISH_IN_PROGRESS from case \S+\n"
+            r"retry attempt=2 in 1000 ms: PUBLISH_IN_PROGRESS\n"
+            r"retry attempt=3 in 1000 ms: PUBLISH_IN_PROGRESS\n"
+            r"error PUBLISH_IN_PROGRESS req_\S+_3: PUBLISH_IN_PROGRESS from case \S+\n"
         ),
         raises="InternalServerError",
     ),

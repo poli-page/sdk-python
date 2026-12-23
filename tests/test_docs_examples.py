@@ -153,9 +153,11 @@ def test_example_runs(example: str, tmp_path: Path) -> None:
                 **os.environ,
                 "POLI_PAGE_API_KEY": TEST_API_KEY,
                 "POLI_PAGE_BASE_URL": server.origin,
+                # Redirected output on Windows: an example must print what cp1252 can encode.
+                "PYTHONIOENCODING": "cp1252",
             },
             capture_output=True,
-            text=True,
+            encoding="cp1252",
             timeout=60,
         )
     finally:
