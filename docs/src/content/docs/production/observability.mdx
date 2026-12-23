@@ -3,6 +3,11 @@ title: Observability
 description: Logging, retry hooks, and httpx event hooks for instrumenting the SDK.
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import observabilityLogging from '@examples/docs/observability_logging.py?raw';
+import observabilityHttpx from '@examples/docs/observability_httpx.py?raw';
+import observabilityHooks from '@examples/docs/observability_hooks.py?raw';
+
 The SDK exposes two layers of observability: SDK-level hooks (`on_retry`, `on_error`) for retry and terminal-failure signals, plus a silent-by-default `poli_page` logger and full `httpx` event-hook pass-through for request/response wiretapping.
 
 ## SDK-level hooks
@@ -18,11 +23,7 @@ Both hooks are fire-and-forget — exceptions inside them are caught and logged 
 
 The SDK emits records on the `poli_page` logger, silent by default. Configure as usual:
 
-```python
-import logging
-
-logging.getLogger("poli_page").setLevel(logging.INFO)
-```
+<Code code={observabilityLogging} lang="python" />
 
 The `POLI_PAGE_LOG=debug|info|warning|error` env var is also honored.
 
@@ -30,41 +31,13 @@ The `POLI_PAGE_LOG=debug|info|warning|error` env var is also honored.
 
 For full request/response tracing (OpenTelemetry spans, audit logs, header inspection), pass your own `httpx.Client` (or `httpx.AsyncClient`) with `event_hooks` configured:
 
-```python
-import httpx
-from poli_page import PoliPage
-
-def on_request(request: httpx.Request) -> None:
-    print(f"→ {request.method} {request.url}")
-
-def on_response(response: httpx.Response) -> None:
-    print(f"← {response.status_code} in {response.elapsed.total_seconds() * 1000:.0f}ms")
-
-http = httpx.Client(event_hooks={"request": [on_request], "response": [on_response]})
-client = PoliPage(http_client=http)
-```
+<Code code={observabilityHttpx} lang="python" />
 
 The caller owns the lifecycle of an injected client — `PoliPage.close()` does not close it.
 
 ## Example
 
-```python
-from poli_page import PoliPage
-
-def on_retry(event):
-    print(f"↻ retry attempt={event.attempt} in {event.delay_ms:.0f} ms: {event.reason.code}")
-
-def on_error(err):
-    print(f"✗ {err.code} {err.request_id or ''}: {err.message}")
-
-client = PoliPage(on_retry=on_retry, on_error=on_error)
-
-pdf = client.render.pdf({
-    "project": "billing",
-    "template": "invoice",
-    "data": {"invoiceNumber": "INV-001", "total": 1280},
-})
-```
+<Code code={observabilityHooks} lang="python" />
 
 ## See also
 - [Configuration](../../concepts/configuration/)

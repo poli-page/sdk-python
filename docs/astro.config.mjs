@@ -20,6 +20,9 @@ import { rehypeInlineCodeBreaks } from './src/preset/theme/inline-code-breaks.js
 // shared CSS path (`@preset/styles/poli-page.css`).
 const presetRoot = fileURLToPath(new URL('./src/preset', import.meta.url));
 
+// The pages embed the files of the repository's examples/ with `?raw`.
+const examplesRoot = fileURLToPath(new URL('../examples', import.meta.url));
+
 // The site has no home page (`/` redirects to Install), so `index.mdx` is not a
 // required page. Drop it from the profile before the lint is built; the lint
 // reads `requiredPages` when it runs, and `docs/src/preset/` stays untouched.
@@ -38,7 +41,7 @@ export default defineConfig({
   redirects: { '/': '/sdk-python/getting-started/install/' },
   vite: {
     resolve: {
-      alias: { '@preset': presetRoot },
+      alias: { '@preset': presetRoot, '@examples': examplesRoot },
     },
   },
   markdown: {

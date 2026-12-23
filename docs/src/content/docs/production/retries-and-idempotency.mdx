@@ -3,6 +3,11 @@ title: Retries and idempotency
 description: How the SDK retries transient failures, and what its Idempotency-Key does and does not guarantee.
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import retriesDisabled from '@examples/docs/retries_disabled.py?raw';
+import retriesIdempotencyKey from '@examples/docs/retries_idempotency_key.py?raw';
+import retriesExample from '@examples/docs/retries_example.py?raw';
+
 The Poli Page Python SDK retries transient failures automatically. Every POST carries an `Idempotency-Key` that stays the same across the retries of one call. The API does not deduplicate on it, so a retried render can store a second document (see [Idempotency](#idempotency)).
 
 ## Default retry policy
@@ -20,11 +25,7 @@ The Poli Page Python SDK retries transient failures automatically. Every POST ca
 
 Set `max_retries=0` on the constructor to disable retries entirely.
 
-```python
-from poli_page import PoliPage
-
-client = PoliPage(max_retries=0)
-```
+<Code code={retriesDisabled} lang="python" />
 
 ## Idempotency
 
@@ -34,30 +35,13 @@ The API does not deduplicate on this header. Every `POST /v1/render` that reache
 
 You can supply your own key via `idempotency_key` on the input, for example to correlate a call in your logs; it is sent as is on every attempt of that call:
 
-```python
-pdf = client.render.pdf({
-    "project": "billing",
-    "template": "invoice",
-    "data": {"invoiceNumber": "INV-001", "total": 1280},
-    "idempotency_key": "invoice-INV-001-v1",
-})
-```
+<Code code={retriesIdempotencyKey} lang="python" />
 
 Two calls with the same key are still two renders: each stores its own document.
 
 ## Example
 
-```python
-from poli_page import PoliPage
-
-client = PoliPage(max_retries=4, retry_delay=0.25)
-
-pdf = client.render.pdf({
-    "project": "billing",
-    "template": "invoice",
-    "data": {"invoiceNumber": "INV-001", "total": 1280},
-})
-```
+<Code code={retriesExample} lang="python" />
 
 ## See also
 - [Errors](../errors/)

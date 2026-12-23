@@ -4,6 +4,9 @@ description: Render your first PDF with the Poli Page Python SDK in under 30 sec
 ---
 
 import ApiKeyCallout from '@preset/components/ApiKeyCallout.astro';
+import { Code } from '@astrojs/starlight/components';
+import quickStart from '@examples/docs/quick_start.py?raw';
+import quickStartWriteFile from '@examples/docs/quick_start_write_file.py?raw';
 
 This page walks through your first render — from key to PDF — without touching the dashboard. It uses the `getting-started` project that every organization gets in its `sandbox` environment.
 
@@ -21,17 +24,7 @@ See [Authentication](../../concepts/authentication/) for the key format and what
 
 ## Render a PDF
 
-```python
-from poli_page import PoliPage
-
-client = PoliPage()  # picks up POLI_PAGE_API_KEY from the environment
-
-pdf = client.render.pdf({
-    "project": "getting-started",
-    "template": "welcome",
-    "data": {"name": "SDK Demo"},
-})
-```
+<Code code={quickStart} lang="python" />
 
 `pdf` is `bytes`. Write it to disk, upload it to S3, or return it directly from a web handler.
 
@@ -43,20 +36,7 @@ There is no version to pick: a render uses the project's copy published in the A
 
 ## Example
 
-```python
-from pathlib import Path
-from poli_page import PoliPage
-
-client = PoliPage()  # picks up POLI_PAGE_API_KEY from the environment
-
-pdf = client.render.pdf({
-    "project": "getting-started",
-    "template": "welcome",
-    "data": {"name": "SDK Demo"},
-})
-
-Path("./welcome.pdf").write_bytes(pdf)
-```
+<Code code={quickStartWriteFile} lang="python" />
 
 ## See also
 - [Authentication](../../concepts/authentication/)
