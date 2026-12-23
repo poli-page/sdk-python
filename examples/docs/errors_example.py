@@ -3,7 +3,7 @@ from poli_page import PoliPage, PoliPageError, RateLimitError
 client = PoliPage()
 
 try:
-    pdf = client.render.pdf({
+    pdf: bytes | None = client.render.pdf({
         "project": "billing",
         "template": "invoice",
         "data": {"invoiceNumber": "INV-001", "total": 1280},

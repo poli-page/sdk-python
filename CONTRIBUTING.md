@@ -34,11 +34,20 @@ CI also runs `tests/test_contract.py` against the
 [Poli Page API contract](https://github.com/poli-page/api-contract), pinned by
 commit in `api-contract.pin`: every SDK case of `contract.json` runs
 against a local mock server, with both the sync and the async client, and
-every case must pass. `tests/test_examples.py`, which runs the files of
-`examples/`, takes its answers from the same `contract.json`. Without
-`POLI_CONTRACT` both files fail. To run them, download that commit's
-`contract.json` and run
+every case must pass. `tests/test_examples.py` and
+`tests/test_docs_examples.py`, which run the files of `examples/`, take their
+answers from the same `contract.json`. Without `POLI_CONTRACT` these three
+files fail. To run them, download that commit's `contract.json` and run
 `POLI_CONTRACT=<path to contract.json> pytest`.
+
+## Snippets
+
+A snippet of the README or of a docs page is a file under `examples/`. A docs
+page imports it (`?raw`); the README holds a copy under an
+`<!-- example: <file> -->` marker, so edit the file and copy it over.
+`tests/test_docs_examples.py` type-checks every example, runs it against the
+contract's answers (it needs `POLI_CONTRACT`, see above), and fails on an
+inline or outdated snippet in the pages it lists.
 
 ## API reference site
 

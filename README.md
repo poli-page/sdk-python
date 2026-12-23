@@ -30,6 +30,7 @@ Requires Python 3.11 or later.
 
 Set `POLI_PAGE_API_KEY` to a `sandbox` key of a fresh organization (`pp_sandbox_…`, see [Authentication & environments](#authentication--environments)), then:
 
+<!-- example: examples/docs/quick_start.py -->
 ```python
 from poli_page import PoliPage
 
@@ -49,14 +50,23 @@ Every organization gets a `getting-started` project, published into its `sandbox
 
 There is no version to pick: a render uses the project's copy published in the API key's environment. For your own templates, publish the project to the environment of the key you render with, then swap the slugs:
 
+<!-- example: examples/render_pdf.py -->
 ```python
+# Demonstrates: client.render.pdf(input) — render a stored project template to PDF bytes.
+from poli_page import PoliPage
+
+client = PoliPage()  # picks up POLI_PAGE_API_KEY from the environment
+
 pdf = client.render.pdf(
     {
         "project": "billing",
         "template": "invoice",
-        "data": {"invoice_number": "INV-001", "total": 1280},
+        "data": {"invoiceNumber": "INV-001", "total": 1280},
     }
 )
+
+# `pdf` is a `bytes` object containing the PDF.
+print(f"Rendered {len(pdf)} bytes")
 ```
 
 To preview a template or render inline HTML while you design it, use the playground: <https://play.poli.page>. The API and this SDK render published templates only.
@@ -65,8 +75,10 @@ To preview a template or render inline HTML while you design it, use the playgro
 
 Every method is mirrored on `AsyncPoliPage` for asyncio code — same constructor, same options, same return shapes:
 
+<!-- example: examples/docs/async_client.py -->
 ```python
 import asyncio
+
 from poli_page import AsyncPoliPage
 
 
@@ -88,6 +100,7 @@ Pick the variant at construction time. The SDK does not auto-detect "am I in an 
 
 ### Write a PDF to disk
 
+<!-- example: examples/docs/quick_start_to_file.py -->
 ```python
 from poli_page import PoliPage
 from poli_page.fs import render_to_file
@@ -121,16 +134,24 @@ Each demo walks nine steps: `render.pdf` → `render.pdf_stream` → `render_to_
 
 ### Stream — for large PDFs or piping to S3 / HTTP responses
 
+<!-- example: examples/render_pdf_stream.py -->
 ```python
+# Demonstrates: client.render.pdf_stream(input) — stream a rendered PDF in chunks.
+from poli_page import PoliPage
+
+client = PoliPage()
+
+# `pdf_stream` returns a context manager yielding chunks of bytes.
 with client.render.pdf_stream(
     {
         "project": "billing",
         "template": "invoice",
-        "data": {"invoice_number": "INV-001"},
+        "data": {"invoiceNumber": "INV-001", "total": 1280},
     }
-) as stream:
+) as chunks:
     with open("invoice.pdf", "wb") as fh:
-        for chunk in stream:
+        for chunk in chunks:
+            # Write to a file, an upload or an HTTP response: memory stays bounded.
             fh.write(chunk)
 ```
 
@@ -140,30 +161,35 @@ The context manager closes the underlying HTTP response deterministically. The a
 
 Every render produces a stored document, accessible via `document_id` for later download or thumbnails. `render.pdf` and `render.pdf_stream` are conveniences that chain a presigned-URL fetch internally to return bytes; `render.document` returns just the descriptor (skip the auto-download when you'll fetch the bytes later).
 
+<!-- example: examples/docs/stored_documents.py -->
 ```python
+from poli_page import PoliPage
+
+client = PoliPage()
+
 # 1. Render and store
 doc = client.render.document(
     {
         "project": "billing",
         "template": "invoice",
-        "data": {"invoice_number": "INV-001"},
+        "data": {"invoiceNumber": "INV-001"},
         "metadata": {"customer_id": "cust_123"},  # your own audit data
     }
 )
 # doc.document_id, doc.page_count, doc.size_bytes, doc.presigned_pdf_url, doc.metadata, ...
 
 # 2. Save doc.document_id in your database
-db.invoices.update(id="INV-001", document_id=doc.document_id)
+document_id = doc.document_id
 
 # 3. Later, fetch a fresh presigned URL + download
-fresh = client.documents.get(doc.document_id)
+fresh = client.documents.get(document_id)
 pdf = fresh.download_pdf()
 
 # 4. Generate thumbnails
-thumbs = client.documents.thumbnails(doc.document_id, {"width": 320, "format": "png"})
+thumbs = client.documents.thumbnails(document_id, {"width": 320, "format": "png"})
 
 # 5. When done, soft-delete
-client.documents.delete(doc.document_id)
+client.documents.delete(document_id)
 ```
 
 The presigned URL has a 15-minute TTL. If `download_pdf()` fails with `code='DOWNLOAD_FAILED'` (HTTP 403 from S3), call `documents.get(id)` to refresh and retry. `DOWNLOAD_FAILED` is never retryable, whatever the storage status: the SDK does not retry it and `is_retryable()` is `False`.
@@ -174,12 +200,17 @@ The download is bounded by the client's `timeout` (or the render call's `timeout
 
 Every stored document records the SHA-256 of its PDF (`doc.sha256`, `None` on an API that does not send it yet). Two methods turn that into a proof:
 
+<!-- example: examples/docs/document_integrity.py -->
 ```python
+from poli_page import PoliPage
+
+client = PoliPage()
+
 # What Poli Page recorded when it generated the document (also for a deleted or expired one)
-result = client.documents.proof(doc.document_id)
-result.proof.hashes.pdf_sha256  # SHA-256 of the PDF
-result.proof.document.state  # "available", "deleted" or "expired" today
-result.jws  # the same proof, signed by Poli Page (ES256, compact JWS)
+result = client.documents.proof("doc_abc123")
+print(result.proof.hashes.pdf_sha256)  # SHA-256 of the PDF
+print(result.proof.document.state)  # "available", "deleted" or "expired" today
+print(result.jws)  # the same proof, signed by Poli Page (ES256, compact JWS)
 
 # Is this PDF one of ours? Hashed on your machine; the file is never uploaded.
 verified = client.documents.verify_file("invoice.pdf")  # or verify_bytes(pdf) / verify(sha256)
@@ -219,7 +250,6 @@ Configure without hard-coding:
 | -------- | ------- |
 | `POLI_PAGE_API_KEY` | Used when `api_key=` is omitted (or `None`) on the constructor; an explicit `api_key=""` raises `invalid_options` |
 | `POLI_PAGE_BASE_URL` | Used when `base_url=` is omitted (default `https://api.poli.page`) |
-| `POLI_PAGE_LOG` | `debug` / `info` / `warning` / `error` — sets the `poli_page` logger level on import |
 
 ## Methods
 
@@ -261,9 +291,16 @@ Every method above also exists on `AsyncPoliPage` (with `async def` / `await`); 
 
 When you need different settings for a single call (a longer timeout for a heavy render, fewer retries on a webhook-driven path), branch the client instead of reconstructing it:
 
+<!-- example: examples/docs/with_options.py -->
 ```python
+from poli_page import PoliPage
+
+client = PoliPage()
+
 slow_client = client.with_options(timeout=120.0, max_retries=5)
-pdf = slow_client.render.pdf({"project": "billing", "template": "yearly-report", "data": {...}})
+pdf = slow_client.render.pdf(
+    {"project": "billing", "template": "yearly-report", "data": {"year": 2026}}
+)
 ```
 
 `with_options` returns a **new** client; unspecified options inherit from the original. The branch owns its own connection pool, so closing one does not close the other. The async client exposes the same method on `AsyncPoliPage`.
@@ -272,35 +309,29 @@ pdf = slow_client.render.pdf({"project": "billing", "template": "yearly-report",
 
 The SDK ships a typed error hierarchy. Catch the broad base (`PoliPageError`) or the specific subclass — both work:
 
+<!-- example: examples/docs/error_handling.py -->
 ```python
-from poli_page import (
-    PoliPage,
-    PoliPageError,
-    AuthenticationError,
-    PermissionDeniedError,
-    RateLimitError,
-    BadRequestError,
-    APIConnectionError,
-    APITimeoutError,
-    InternalServerError,
-)
+from poli_page import AuthenticationError, PoliPage, PoliPageError, RateLimitError
+
+client = PoliPage()
 
 try:
-    client.render.pdf({...})
+    client.render.pdf(
+        {"project": "billing", "template": "invoice", "data": {"invoiceNumber": "INV-001"}}
+    )
 except RateLimitError:
-    queue_for_later()
+    print("Rate limited: queue the job for later.")
 except AuthenticationError:
-    refresh_credentials()
+    print("Key refused: refresh your credentials.")
 except PoliPageError as err:
     if err.is_retryable():
-        # SDK already retried up to max_retries
-        ...
+        print("The SDK already retried up to max_retries.")
     print(err.code, err.status, err.request_id)
 ```
 
 The hierarchy:
 
-```
+```text
 PoliPageError                       # base — catches everything
 ├── APIConnectionError              # transport-level (no status)
 │   └── APITimeoutError             # per-request deadline exceeded
@@ -333,23 +364,34 @@ Authentication failures carry a code you can act on: `INVALID_API_KEY` (401) mea
 
 For lifecycle and billing failures, route the user to actionable messages:
 
+<!-- example: examples/docs/lifecycle_errors.py -->
 ```python
-from poli_page import error_codes
+from poli_page import PoliPage, PoliPageError, error_codes
 
-try:
-    client.render.document({...})
-except PoliPageError as err:
-    if err.code == error_codes.ORGANIZATION_PAYMENT_GRACE:
-        return show_banner("Subscription has unpaid invoices.")
-    if err.code == error_codes.ORGANIZATION_CANCELLED:
-        return show_banner("Subscription cancelled — service is read-only.")
-    if err.code == error_codes.ORGANIZATION_PURGED:
-        return show_banner("Organization has been purged.")
-    if err.code == error_codes.DOCUMENT_NOT_FOUND:
-        return show_404()
-    if err.code == error_codes.DOCUMENT_GONE:
-        return show_410()  # deleted, or a sandbox document past 30 days
-    raise
+client = PoliPage()
+
+
+def render_invoice() -> str:
+    try:
+        client.render.document(
+            {"project": "billing", "template": "invoice", "data": {"invoiceNumber": "INV-001"}}
+        )
+    except PoliPageError as err:
+        if err.code == error_codes.ORGANIZATION_PAYMENT_GRACE:
+            return "Subscription has unpaid invoices."
+        if err.code == error_codes.ORGANIZATION_CANCELLED:
+            return "Subscription cancelled: the service is read-only."
+        if err.code == error_codes.ORGANIZATION_PURGED:
+            return "Organization has been purged."
+        if err.code == error_codes.DOCUMENT_NOT_FOUND:
+            return "404: no such document."
+        if err.code == error_codes.DOCUMENT_GONE:
+            return "410: deleted, or a sandbox document past 30 days."
+        raise
+    return "Invoice rendered."
+
+
+print(render_invoice())
 ```
 
 → Full error reference: https://poli-page.github.io/sdk-python/reference/errors/
@@ -358,15 +400,38 @@ except PoliPageError as err:
 
 Per-call timeout (overrides the client-level `timeout`):
 
+<!-- example: examples/docs/cancel_timeout.py -->
 ```python
-pdf = client.render.pdf({"project": "...", "template": "...", "data": {}, "timeout": 5.0})
+from poli_page import PoliPage
+
+client = PoliPage()
+
+pdf = client.render.pdf({"project": "billing", "template": "invoice", "data": {}, "timeout": 5.0})
 ```
 
 For full cancellation in async code, use standard `asyncio` task cancellation:
 
+<!-- example: examples/docs/cancel_task.py -->
 ```python
-task = asyncio.create_task(client.render.pdf({...}))
-task.cancel()  # → PoliPageError(code='aborted')
+import asyncio
+
+from poli_page import AsyncPoliPage
+
+
+async def main():
+    async with AsyncPoliPage() as client:
+        task = asyncio.create_task(
+            client.render.pdf({"project": "billing", "template": "invoice", "data": {}})
+        )
+        await asyncio.sleep(0)  # let the render start
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:  # not a PoliPageError, never retried
+            print("Render cancelled.")
+
+
+asyncio.run(main())
 ```
 
 In sync code, run the call in a thread + cancel via timeout if you need true cancellation; the SDK's per-call `timeout` is the idiomatic path for everything else.
@@ -377,23 +442,28 @@ Two complementary mechanisms:
 
 ### Logger (always-on, silent by default)
 
+<!-- example: examples/docs/logger.py -->
 ```python
 import logging
 
-# Opt in to verbose request/response logs:
-logging.getLogger("poli_page").setLevel(logging.DEBUG)
-# Or via env var at import time:
-#   POLI_PAGE_LOG=debug python app.py
+logging.basicConfig()  # a handler, so the records are printed
+# Retries (when an `on_retry` hook is set) at INFO, terminal failures at ERROR:
+logging.getLogger("poli_page").setLevel(logging.INFO)
 ```
 
-One DEBUG line per HTTP attempt (`method url status duration_ms attempt`), one INFO line per retry, one ERROR line per terminal failure. Never logs the `Authorization` header or any field name matching `api_key` / `apiKey` / `token`.
+One INFO line per retry (only when an `on_retry` hook is set), one ERROR line per terminal failure, and a DEBUG record when a hook raises. A successful request logs nothing. The SDK puts no header and no API key in them.
 
 ### Hooks (`on_retry`, `on_error`)
 
 Optional, sync callables; never break the request:
 
+<!-- example: examples/docs/hooks.py -->
 ```python
-from poli_page import PoliPage, RetryEvent, PoliPageError
+import logging
+
+from poli_page import PoliPage, PoliPageError, RetryEvent
+
+log = logging.getLogger(__name__)
 
 
 def on_retry(event: RetryEvent) -> None:
@@ -401,7 +471,7 @@ def on_retry(event: RetryEvent) -> None:
 
 
 def on_error(err: PoliPageError) -> None:
-    sentry.capture_exception(err)
+    log.error(f"Poli Page call failed: {err.code}")
 
 
 client = PoliPage(on_retry=on_retry, on_error=on_error)  # reads POLI_PAGE_API_KEY
@@ -409,20 +479,28 @@ client = PoliPage(on_retry=on_retry, on_error=on_error)  # reads POLI_PAGE_API_K
 
 For per-HTTP-request hooks, pass your own `httpx.Client` with `event_hooks={...}` to the SDK — that's the httpx-idiomatic path for request/response wiretaps:
 
+<!-- example: examples/docs/http_client_hooks.py -->
 ```python
+import logging
 import os
 
 import httpx
+
+from poli_page import PoliPage
+
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger(__name__)
 
 client = PoliPage(
     api_key=os.environ["POLI_PAGE_API_KEY"],
     http_client=httpx.Client(
         event_hooks={
-            "request": [lambda req: metrics.inc("poli.request")],
-            "response": [lambda res: tracing.add_event(res.status_code)],
+            "request": [lambda req: log.info("%s %s", req.method, req.url.path)],
+            "response": [lambda res: log.info("HTTP %s", res.status_code)],
         }
     ),
 )
+pdf = client.render.pdf({"project": "billing", "template": "invoice", "data": {}})
 ```
 
 ## Retries & idempotency

@@ -4,6 +4,9 @@ description: How the Poli Page Python SDK authenticates with the API, and how a 
 ---
 
 import ApiKeyCallout from '@preset/components/ApiKeyCallout.astro';
+import { Code } from '@astrojs/starlight/components';
+import clientExample from '@examples/docs/client.py?raw';
+import quickStartExample from '@examples/docs/quick_start.py?raw';
 
 The Poli Page Python SDK authenticates every request with a bearer token. An API key belongs to exactly one environment of your organization, and the API renders the project's copy published in that environment.
 
@@ -35,27 +38,15 @@ Every key hits the same endpoint, `https://api.poli.page` by default or whatever
 
 Pass the key to the client constructor, or let the SDK pick it up from `POLI_PAGE_API_KEY`:
 
-```python
-import os
-from poli_page import PoliPage
-
-# Explicit:
-client = PoliPage(api_key=os.environ["POLI_PAGE_API_KEY"])
-
-# Implicit — same env var, fewer characters:
-client = PoliPage()
-```
+<Code code={clientExample} lang="python" />
 
 If no key is provided either way, the constructor raises `PoliPageError(code="invalid_options")`.
 
 ## Example
 
-```python
-import os
-from poli_page import PoliPage
+Authenticate from the environment and render a first PDF:
 
-client = PoliPage(api_key=os.environ["POLI_PAGE_API_KEY"])
-```
+<Code code={quickStartExample} lang="python" />
 
 ## See also
 - [Configuration](../configuration/)

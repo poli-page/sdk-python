@@ -1,8 +1,8 @@
-"""Every file of `examples/`, which the docs site embeds, runs against the contract's answers.
+"""What the files of `examples/` send, print and raise against the contract's answers.
 
-The answers come from the cases of `contract.json`, so this file needs `POLI_CONTRACT` like
-`tests/test_contract.py`. Each run checks the requests sent: the SDK drops an input key it
-does not know, so a renamed key shows only there.
+`tests/test_docs_examples.py` type-checks and runs every example; the runs here assert the
+requests of one, its output, and its error and timeout paths. The answers come from the cases
+of `contract.json`, so this file needs `POLI_CONTRACT` like `tests/test_contract.py`.
 """
 
 from __future__ import annotations
@@ -297,8 +297,3 @@ def test_logging_example_shows_the_sdk_info_records(
         runpy.run_path(str(EXAMPLES_DIR / "docs/observability_logging.py"))
         logging.getLogger("poli_page").info("retrying")
     assert "INFO:poli_page:retrying" in capsys.readouterr().err
-
-
-def test_every_example_has_a_run() -> None:
-    files = {path.relative_to(EXAMPLES_DIR).as_posix() for path in EXAMPLES_DIR.rglob("*.py")}
-    assert files == {run.file for run in RUNS}
