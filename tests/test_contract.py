@@ -7,11 +7,10 @@ recorded requests, the `on_request` / `on_retry` events and the normalized resul
 case's `expect`. Timing is checked as lower bounds, measured on the server. Each case runs
 against both clients, `PoliPage` and `AsyncPoliPage`.
 
-`contract-skip.json` maps the case ids allowed to fail to the reason. A listed case that
-passes, or a listed id that is not a case this test runs, fails the run.
+Every case must pass: the last test compares the ids that passed with the ids the contract
+lists for this SDK, so it fails after a filtered run that leaves some out.
 
-Locally: `POLI_CONTRACT=/path/to/contract.json pytest`. Without it the module is skipped,
-except in CI, where a missing contract is an error.
+Locally: `POLI_CONTRACT=/path/to/contract.json pytest`. Without it the module fails.
 """
 
 from __future__ import annotations
@@ -71,10 +70,10 @@ from poli_page.types import (
 )
 
 # ---------------------------------------------------------------------------
-# Contract format 2 (README of poli-page/api-contract)
+# Contract format 3 (README of poli-page/api-contract)
 # ---------------------------------------------------------------------------
 
-KNOWN_FORMAT_VERSION = 2
+KNOWN_FORMAT_VERSION = 3
 
 #: This SDK's name in `policy.cancellationSdks`.
 SDK_NAME = "python"
@@ -82,11 +81,16 @@ SDK_NAME = "python"
 #: The client's key when a case sets no `apiKey`.
 TEST_API_KEY = "pp_sandbox_00000000000000000000000000000000"
 
-SKIP_LIST_PATH = Path(__file__).with_name("contract-skip.json")
+#: The `requires` values of a case this test knows. Python rejects an empty `project` itself,
+#: so it runs every `localProjectCheck` case.
+KNOWN_REQUIREMENTS = (None, "cancellation", "localProjectCheck")
+
+#: Each case runs once per client.
+FLAVORS = ("sync", "async")
 
 
 class ContractError(Exception):
-    """The contract file, or the skip list, is not something this test can run."""
+    """The contract file is not something this test can run."""
 
 
 def _load_contract(path: str) -> dict[str, Any]:
@@ -103,18 +107,6 @@ def _load_contract(path: str) -> dict[str, Any]:
             f"(this test reads format {KNOWN_FORMAT_VERSION}): update tests/test_contract.py"
         )
     return contract
-
-
-def _load_skip_list() -> dict[str, str]:
-    parsed: object = json.loads(SKIP_LIST_PATH.read_text(encoding="utf-8"))
-    if not isinstance(parsed, dict):
-        raise ContractError("tests/contract-skip.json must be an object of case id to reason")
-    skip: dict[str, str] = {}
-    for case_id, reason in cast(dict[str, object], parsed).items():
-        if not isinstance(reason, str) or not reason.strip():
-            raise ContractError(f'tests/contract-skip.json: "{case_id}" needs a reason')
-        skip[case_id] = reason
-    return skip
 
 
 # ---------------------------------------------------------------------------
@@ -156,6 +148,8 @@ DESCRIPTOR_FIELDS = {
     "metadata": "metadata",
     "presignedPdfUrl": "presigned_pdf_url",
     "expiresAt": "expires_at",
+    "deleteAfter": "delete_after",
+    "storage": "storage",
 }
 
 #: sdk-specification.md §7.7, the proof fields (N-PROOF): wire name to attribute.
@@ -241,8 +235,17 @@ def _verify_result(value: VerifyResult) -> dict[str, Any]:
 
 
 def _descriptor(value: DocumentDescriptor | AsyncDocumentDescriptor) -> dict[str, Any]:
-    """N-DESCRIPTOR, with the attributes under their wire names (§2 naming)."""
-    return {wire: getattr(value, attr) for wire, attr in DESCRIPTOR_FIELDS.items()}
+    """N-DESCRIPTOR, with the attributes under their wire names (§2 naming).
+
+    A `None` `storage`, which the API never sends, is left out, and a `None` `deleteAfter`
+    with it.
+    """
+    descriptor = _pick(value, DESCRIPTOR_FIELDS)
+    if descriptor["storage"] is None:
+        del descriptor["storage"]
+        if descriptor["deleteAfter"] is None:
+            del descriptor["deleteAfter"]
+    return descriptor
 
 
 def _bytes(data: bytes) -> dict[str, Any]:
@@ -759,7 +762,7 @@ def _expected_prefix(
 
 def _run_case(case: Mapping[str, Any], flavor: str) -> None:
     requires = case.get("requires")
-    if requires is not None and requires != "cancellation":
+    if requires not in KNOWN_REQUIREMENTS:
         raise ContractError(f"Unknown case requirement: {requires!r}")
     if cast(Mapping[str, Any], case["call"]).get("cancelAfterMs") is not None:
         raise ContractError("The Python SDK has no cancellation: cancelAfterMs cannot run")
@@ -801,24 +804,16 @@ def _run_case(case: Mapping[str, Any], flavor: str) -> None:
 _CONTRACT_PATH = os.environ.get("POLI_CONTRACT")
 
 if not _CONTRACT_PATH:
-    if os.environ.get("CI"):
 
-        def test_poli_contract_is_set() -> None:
-            pytest.fail(
-                'POLI_CONTRACT is not set: in CI the "API contract" step must provide '
-                "contract.json (poli-page/api-contract action, output `path`)"
-            )
-
-    else:
-        pytest.skip(
-            "API contract: set POLI_CONTRACT to a contract.json path to run it",
-            allow_module_level=True,
+    def test_poli_contract_is_set() -> None:
+        pytest.fail(
+            "POLI_CONTRACT is not set: set it to the path of the contract.json of the commit "
+            'api-contract.pin names (in CI the "API contract" step provides it)'
         )
 
 else:
     CONTRACT = _load_contract(_CONTRACT_PATH)
     POLICY = cast(dict[str, Any], CONTRACT["policy"])
-    SKIP = _load_skip_list()
     ALL_CASES = cast(list[dict[str, Any]], CONTRACT["cases"])
     SDK_CASES = [c for c in ALL_CASES if c.get("kind") == "sdk"]
     RUNS_CANCELLATION = SDK_NAME in cast(list[str], POLICY["cancellationSdks"])
@@ -827,6 +822,8 @@ else:
         return case.get("requires") != "cancellation" or RUNS_CANCELLATION
 
     RUNNING_IDS = {c["id"] for c in SDK_CASES if _runs(c)}
+    #: (case id, client) of every `test_case` run that passed; the last test reads it.
+    PASSED: set[tuple[str, str]] = set()
 
     def test_contract_has_sdk_cases_and_known_kinds() -> None:
         assert SDK_CASES, 'the contract has no kind "sdk" case'
@@ -834,12 +831,8 @@ else:
         assert unknown == [], 'case kinds other than "sdk" and "impl"'
 
     def test_applies_only_the_normalizations_the_contract_allows() -> None:
-        allowed = {n["id"] for n in cast(list[dict[str, str]], POLICY["normalizations"])}
+        allowed = cast(list[str], POLICY["normalizations"])
         assert [n for n in NORMALIZATIONS_USED if n not in allowed] == []
-
-    def test_skip_list_names_only_cases_that_run() -> None:
-        unknown = sorted(set(SKIP) - RUNNING_IDS)
-        assert unknown == [], "not cases this test runs: remove them from contract-skip.json"
 
     def test_sdk_messages_match_policy() -> None:
         errors = cast(dict[str, dict[str, str]], POLICY["sdkErrors"])
@@ -889,7 +882,7 @@ else:
     def _params() -> list[Any]:
         params: list[Any] = []
         for case in SDK_CASES:
-            for flavor in ("sync", "async"):
+            for flavor in FLAVORS:
                 marks: list[pytest.MarkDecorator] = []
                 if not _runs(case):
                     marks.append(
@@ -904,12 +897,10 @@ else:
         # an environment that defines them must not change the outcome.
         monkeypatch.setenv("POLI_PAGE_API_KEY", "pp_sandbox_ffffffffffffffffffffffffffffffff")
         monkeypatch.setenv("POLI_PAGE_BASE_URL", "http://127.0.0.1:9")
-        reason = SKIP.get(case["id"])
-        if reason is None:
-            _run_case(case, flavor)
-            return
-        try:
-            _run_case(case, flavor)
-        except AssertionError:
-            pytest.xfail(f"listed in tests/contract-skip.json: {reason}")
-        pytest.fail(f"{case['id']} passes now: remove it from tests/contract-skip.json")
+        _run_case(case, flavor)
+        PASSED.add((case["id"], flavor))
+
+    # Keep this test after `test_case`: pytest runs a module's tests in file order.
+    def test_every_case_passed() -> None:
+        expected = {(case_id, flavor) for case_id in RUNNING_IDS for flavor in FLAVORS}
+        assert sorted(PASSED ^ expected) == [], "cases that did not pass, on either client"

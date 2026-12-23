@@ -18,7 +18,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 
-pytest                     # unit tests
+pytest                     # unit and contract tests (see "API contract tests")
 ruff check . && ruff format --check .   # lint + format
 pyright                    # strict on src/, basic on tests/
 mypy src/                  # secondary type-checker (not a CI gate; informational)
@@ -33,11 +33,10 @@ The `dev` extra installs `pytest`, `pytest-asyncio`, `respx`, `ruff`,
 CI also runs `tests/test_contract.py` against the
 [Poli Page API contract](https://github.com/poli-page/api-contract), pinned by
 commit in `api-contract.pin`: every SDK case of `contract.json` runs
-against a local mock server, with both the sync and the async client. Without
-`POLI_CONTRACT` the file is skipped locally (and fails in CI). To run it,
-download that version's `contract.json` and run
-`POLI_CONTRACT=<path to contract.json> pytest`. Case ids allowed to fail are
-listed, with the reason, in `tests/contract-skip.json`.
+against a local mock server, with both the sync and the async client, and
+every case must pass. Without `POLI_CONTRACT` the file fails. To run it,
+download that commit's `contract.json` and run
+`POLI_CONTRACT=<path to contract.json> pytest`.
 
 ## API reference site
 

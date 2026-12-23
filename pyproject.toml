@@ -83,6 +83,7 @@ include = [
     "/CONTRIBUTING.md",
     "/LICENSE",
     "/pyproject.toml",
+    "/api-contract.pin",
     "/.gitignore",
 ]
 exclude = [
