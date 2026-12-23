@@ -40,6 +40,13 @@ answers from the same `contract.json`. Without `POLI_CONTRACT` these three
 files fail. To run them, download that commit's `contract.json` and run
 `POLI_CONTRACT=<path to contract.json> pytest`.
 
+The same test downloads the mirror's census (`census/census.py`) from that
+commit, so it needs the network, and runs it on `surface.map`: the public
+methods, params and error codes of the SDK must be those of the contract,
+nothing missing and nothing extra. `surface.map` names the files and classes it
+reads; `src/poli_page/error_codes.py` is the one file of the error codes. The
+`tree-sitter` grammars it needs are in the `dev` extra.
+
 ## Snippets
 
 A snippet of the README or of a docs page is a file under `examples/`. A docs

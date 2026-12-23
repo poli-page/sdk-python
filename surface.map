@@ -1,0 +1,17 @@
+{
+  "sdk": "python",
+  "files": [
+    "src/poli_page/_auth.py",
+    "src/poli_page/_documents.py",
+    "src/poli_page/_render.py",
+    "src/poli_page/types.py"
+  ],
+  "types": {
+    "render": ["RenderSync", "RenderAsync"],
+    "documents": ["DocumentsSync", "DocumentsAsync"],
+    "auth": ["AuthSync", "AuthAsync"]
+  },
+  "codes": ["src/poli_page/error_codes.py"],
+  "params": { "ThumbnailOptions": "thumbnails" },
+  "localParams": ["timeout", "idempotencyKey"]
+}

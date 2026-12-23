@@ -5,6 +5,27 @@ This file documents breaking changes between versions of `poli-page`
 while it is on 0.x, a breaking change bumps the minor version, and every
 breaking change comes with an entry here.
 
+## From 0.19.0 to 0.29.0
+
+The SDK shares its major.minor with the Poli Page API, so this release follows
+0.19.0.
+
+### `error_codes.ABORTED` and `error_codes.UNKNOWN_ERROR` are removed
+
+`error_codes` now holds the codes of the API contract only. The SDK never raised
+`aborted` (it has no cancellation). `err.code` is still `"unknown_error"` when an
+error answer names no code: compare with the string.
+
+```python
+# 0.19.0
+if err.code == error_codes.UNKNOWN_ERROR:
+    ...
+
+# 0.29.0
+if err.code == "unknown_error":
+    ...
+```
+
 ## From 0.11.0 to 0.13.0
 
 The SDK now shares its major.minor with the Poli Page API, so there is no

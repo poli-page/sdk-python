@@ -17,22 +17,27 @@ a breaking change bumps the minor version.
 - `auth.whoami()`: the identity of the API key (`GET /v1/me`), as `Identity` with `auth`
   (`IdentityAuth`), `key` (`IdentityKey`) and `org` (`IdentityOrg`). The API's `user` is not
   exposed. Both exist on `PoliPage` and `AsyncPoliPage`.
-- Known API codes `SESSION_EXPIRED`, `MFA_ENROLMENT_REQUIRED`, `NOT_A_MEMBER`,
-  `MISSING_ORG_CONTEXT`, `ACCOUNT_DELETION_SCHEDULED` and `CLIENT_VERSION_UNSUPPORTED`, none
-  retried, in `poli_page.error_codes`.
+- Known API codes `ACCOUNT_DELETION_SCHEDULED` and `ORGANIZATION_DELETION_SCHEDULED` (401),
+  `ENVIRONMENT_NOT_FOUND` (404), `STORAGE_ERROR` and `TEMPLATE_HTML_MISSING` (500, retried like
+  any 5xx) in `poli_page.error_codes`.
 - `delete_after` and `storage` on `DocumentDescriptor` and `AsyncDocumentDescriptor`, from
   `render.document` and `documents.get`: `storage` is `"ephemeral"` or `"permanent"` (an unknown
   value is kept as is) and `delete_after` the ISO 8601 time an ephemeral document is deleted
   (`None` for a permanent one). Both are `None` on an API that does not send them. The SDK never
   compares `delete_after` with its clock: a deleted document is `410 DOCUMENT_GONE`.
-- Known API codes `PROJECT_TOO_LARGE` (400), `UPLOAD_NOT_FOUND` (404), `UPLOAD_CHECKSUM_MISMATCH`
-  and `UPLOAD_FILE_MISSING` (409), none retried, in `poli_page.error_codes`.
 
 ### Changed
 
-- The SDK passes the API contract v0.29.0-dev.2 (pinned in `api-contract.pin`). The
+- The SDK passes the API contract v0.29.0-dev.5 (pinned in `api-contract.pin`). The
   `/v1/projects/:project/uploads`, `/v1/projects/:project/publish` and `/v1/render/draft` routes
   are not exposed by the SDK.
+- The contract test runs the contract's census: the public methods, params and error codes of
+  the SDK are those of the contract, nothing missing and nothing extra.
+
+### Removed
+
+- **Breaking:** `error_codes.ABORTED` and `error_codes.UNKNOWN_ERROR`, which are not codes of
+  the API contract. See [MIGRATION.md](MIGRATION.md).
 
 ## [0.19.0] - 2026-12-05
 

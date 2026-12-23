@@ -330,80 +330,17 @@ class TestClassify:
 
 
 class TestErrorCodes:
-    # The 48 API codes of the contract, each exposed as a constant
-    # whose value is its own name.
-    API_CODES: frozenset[str] = frozenset(
-        {
-            # Kept.
-            "MISSING_API_KEY",
-            "INVALID_API_KEY",
-            "ORGANIZATION_CANCELLED",
-            "ORGANIZATION_PURGED",
-            "FORBIDDEN",
-            "VALIDATION_ERROR",
-            "MISSING_DATA",
-            "MISSING_TEMPLATE_SLUG",
-            "PROJECT_REQUIRED_FOR_DOCUMENT",
-            "NOT_FOUND",
-            "DOCUMENT_NOT_FOUND",
-            "QUOTA_EXCEEDED",
-            "OVERAGE_CAP_EXCEEDED",
-            "INTERNAL_ERROR",
-            # Added with environments.
-            "PUBLISH_IN_PROGRESS",
-            "ENVIRONMENT_MISMATCH",
-            "PROJECT_NOT_IN_ENVIRONMENT",
-            "TEMPLATE_NOT_FOUND",
-            "DOCUMENT_GONE",
-            "ENVIRONMENT_PROTECTED",
-            "ORGANIZATION_PAYMENT_GRACE",
-            "EMPTY_DOCUMENT",
-            "STORAGE_ACCESS_DENIED",
-            "ORGANIZATION_MIGRATING",
-            "PROJECT_NOT_FOUND",
-            "TEMPLATE_ERROR",
-            "TEMPLATE_UNSAFE",
-            "THUMBNAILS_NOT_AVAILABLE",
-            "RATE_LIMIT_EXCEEDED",
-            "RENDER_BODY_TOO_LARGE",
-            "DOCUMENT_TOO_LARGE",
-            "RENDER_TIMEOUT",
-            # Added with the API keys redesign (API v0.17.0).
-            "API_KEY_EXPIRED",
-            "PROJECT_OUT_OF_SCOPE",
-            # Added with project-level access (API v0.18.0).
-            "PROJECT_ROLE_REQUIRED",
-            "PROJECT_ACCESS_REQUIRES_PRO",
-            # Added with the document integrity proof (API v0.19.0).
-            "PROOF_NOT_AVAILABLE",
-            "PROOF_SIGNING_UNAVAILABLE",
-            # Added with the project upload and publish (API v0.24.0).
-            "PROJECT_TOO_LARGE",
-            "UPLOAD_NOT_FOUND",
-            "UPLOAD_CHECKSUM_MISMATCH",
-            "UPLOAD_FILE_MISSING",
-            # Added with `auth.whoami` (API v0.25.0).
-            "SESSION_EXPIRED",
-            "MFA_ENROLMENT_REQUIRED",
-            "NOT_A_MEMBER",
-            "MISSING_ORG_CONTEXT",
-            "ACCOUNT_DELETION_SCHEDULED",
-            "CLIENT_VERSION_UNSUPPORTED",
-        }
-    )
-
-    def test_known_api_codes_exposed(self) -> None:
-        assert len(self.API_CODES) == 48
-        for code in self.API_CODES:
-            assert getattr(error_codes, code) == code
-
-    def test_known_api_codes_are_exactly_the_contract_codes(self) -> None:
-        exposed = {
-            name
+    # Which codes the module holds is the census's check (tests/test_contract.py).
+    def test_api_codes_are_named_by_their_value(self) -> None:
+        # The SDK's own codes are lowercase on the wire, but for `DOWNLOAD_FAILED`.
+        sdk_codes = {"INVALID_OPTIONS", "NETWORK_ERROR", "TIMEOUT", "INVALID_RESPONSE", "IO_ERROR"}
+        api_codes = {
+            name: value
             for name, value in vars(error_codes).items()
-            if name.isupper() and isinstance(value, str) and value == name
+            if name.isupper() and name not in sdk_codes
         }
-        assert exposed - {"DOWNLOAD_FAILED"} == self.API_CODES
+        assert api_codes
+        assert api_codes == {name: name for name in api_codes}
 
     @pytest.mark.parametrize(
         "removed",
@@ -425,8 +362,6 @@ class TestErrorCodes:
         assert error_codes.INVALID_OPTIONS == "invalid_options"
         assert error_codes.NETWORK_ERROR == "network_error"
         assert error_codes.TIMEOUT == "timeout"
-        assert error_codes.ABORTED == "aborted"
-        assert error_codes.UNKNOWN_ERROR == "unknown_error"
         assert error_codes.DOWNLOAD_FAILED == "DOWNLOAD_FAILED"
         assert error_codes.INVALID_RESPONSE == "invalid_response"
         assert error_codes.IO_ERROR == "io_error"
