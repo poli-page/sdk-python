@@ -30,7 +30,7 @@ a breaking change bumps the minor version.
 
 ### Changed
 
-- The SDK passes the API contract v0.26.0-dev.1 (pinned in `api-contract.pin`). The
+- The SDK passes the API contract v0.29.0-dev.2 (pinned in `api-contract.pin`). The
   `/v1/projects/:project/uploads`, `/v1/projects/:project/publish` and `/v1/render/draft` routes
   are not exposed by the SDK.
 
