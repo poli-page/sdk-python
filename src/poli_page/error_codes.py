@@ -7,7 +7,8 @@ the wire delivers. The constants here exist so callers can write
 Spec §7.2 / plan §7.4. Reserved SDK-internal codes (§7.2) sit alongside the
 API-supplied codes. The census of the API contract (`surface.map`) reads every
 upper-case constant here: the module holds exactly the codes of the pinned
-contract that this SDK can meet.
+contract that this SDK can meet. When an error answer names no code, `err.code`
+is `"unknown_error"`, which is not a contract code and has no constant here.
 """
 
 # Reserved SDK-internal codes (plan §7.2).

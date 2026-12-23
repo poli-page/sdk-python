@@ -820,6 +820,16 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _CENSUS_FILES = ("census.py", "queries/python.scm")
 
 
+def _download(client: httpx.Client, url: str) -> bytes:
+    """The body of `url`. A transport error, a timeout or an error status is tried 4 times."""
+    for attempt in range(3):
+        try:
+            return client.get(url).raise_for_status().content
+        except httpx.HTTPError:
+            time.sleep(2**attempt)
+    return client.get(url).raise_for_status().content
+
+
 @pytest.fixture(scope="module")
 def census_script(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """`census.py` of the pinned mirror commit, downloaded."""
@@ -827,11 +837,59 @@ def census_script(tmp_path_factory: pytest.TempPathFactory) -> Path:
     base = f"https://raw.githubusercontent.com/poli-page/api-contract/{commit}/census"
     directory = tmp_path_factory.mktemp("census")
     (directory / "queries").mkdir()
-    with httpx.Client(transport=httpx.HTTPTransport(retries=3)) as client:
+    # No custom transport: it would make httpx ignore `HTTPS_PROXY`.
+    with httpx.Client(timeout=30) as client:
         for name in _CENSUS_FILES:
-            response = client.get(f"{base}/{name}").raise_for_status()
-            (directory / name).write_bytes(response.content)
+            (directory / name).write_bytes(_download(client, f"{base}/{name}"))
     return directory / "census.py"
+
+
+@pytest.mark.parametrize(
+    ("failures", "raised"),
+    [
+        ([], None),
+        ([429, 503, httpx.ReadTimeout], None),
+        ([500, 500, 500, 500], httpx.HTTPStatusError),
+    ],
+)
+def test_census_download_retries_the_whole_request(
+    monkeypatch: pytest.MonkeyPatch,
+    failures: list[int | type[httpx.TransportError]],
+    raised: type[Exception] | None,
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    left = list(failures)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if not left:
+            return httpx.Response(200, content=b"census")
+        failure = left.pop(0)
+        if isinstance(failure, int):
+            return httpx.Response(failure)
+        raise failure("too slow", request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(answer)) as client:
+        if raised is None:
+            assert _download(client, "https://mirror.test/census.py") == b"census"
+        else:
+            with pytest.raises(raised):
+                _download(client, "https://mirror.test/census.py")
+    assert left == []
+
+
+@pytest.mark.parametrize(
+    ("client", "close"),
+    [
+        (PoliPage(api_key="pp_test_census"), "close"),
+        (AsyncPoliPage(api_key="pp_test_census"), "aclose"),
+    ],
+)
+def test_clients_hold_nothing_the_census_does_not_read(client: object, close: str) -> None:
+    # `surface.map` does not name the client classes: this covers their own public names.
+    surface = json.loads((_REPO_ROOT / "surface.map").read_text(encoding="utf-8"))
+    options = {"base_url", "max_retries", "retry_delay", "timeout"}
+    public = {name for name in dir(client) if not name.startswith("_")}
+    assert public - options == {*surface["types"], close, "with_options"}
 
 
 # ---------------------------------------------------------------------------

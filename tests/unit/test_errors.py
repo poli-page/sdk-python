@@ -333,10 +333,11 @@ class TestErrorCodes:
     # Which codes the module holds is the census's check (tests/test_contract.py).
     def test_api_codes_are_named_by_their_value(self) -> None:
         # The SDK's own codes are lowercase on the wire, but for `DOWNLOAD_FAILED`.
+        sdk_codes = {"INVALID_OPTIONS", "NETWORK_ERROR", "TIMEOUT", "INVALID_RESPONSE", "IO_ERROR"}
         api_codes = {
             name: value
             for name, value in vars(error_codes).items()
-            if name.isupper() and value.isupper()
+            if name.isupper() and name not in sdk_codes
         }
         assert api_codes
         assert api_codes == {name: name for name in api_codes}
