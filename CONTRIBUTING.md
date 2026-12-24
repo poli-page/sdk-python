@@ -79,9 +79,11 @@ local file instead.
 
 `tests/test_contract.py` also generates the pages and runs the mirror's docs
 check (`check-consumer.py docs`) on them: every method has a page, an example
-and a mention in the README, every code is on the errors page, and a moved pin
-has a CHANGELOG "Unreleased" entry. The check reads the release tags, so the
-test clones this repository from GitHub when the checkout is shallow.
+and a mention in the README, every code is on the errors page, and a pin that
+moved since the last release tag is announced in the CHANGELOG, under
+"Unreleased" or under the section of a version not tagged yet (so the release
+commit passes). The check reads the release tags, so the test clones this
+repository from GitHub when the checkout is shallow.
 
 If your change touches the public API, eyeball the generated pages before
 merging.

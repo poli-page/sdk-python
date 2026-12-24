@@ -16,8 +16,10 @@ to the SDK's classes. Signatures, types and docstrings come from the source.
 The build fails on a method or param the SDK lacks and on a code that has no
 docstring in `error_codes.py`.
 
-Source of truth for code examples: `examples/<slug>.py` at the repo root.
-Each method page embeds its example verbatim; missing files fail the build.
+Source of truth for code examples: `examples/` at the repo root. A method page
+embeds `examples/<namespace>_<function>.py` verbatim, else the first example
+that calls the method by that name (`documents.verify_file(`); the build fails
+without one.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ import re
 import shutil
 import sys
 import textwrap
+import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +50,7 @@ CONTRACT_URL = "https://raw.githubusercontent.com/poli-page/api-contract/{commit
 # The SDK codes a method can raise, by the function it reaches that raises them.
 # Every method with a route can also raise `network_error` and `timeout`.
 SDK_CODES_BY_CALL = {
+    "_require_project_mode": "PROJECT_REQUIRED_FOR_DOCUMENT",
     "_request_json": "invalid_response",
     "_fetch_bytes": "DOWNLOAD_FAILED",
     "_PdfStreamContext": "DOWNLOAD_FAILED",
@@ -323,8 +327,17 @@ def _load_contract() -> dict[str, Any]:
     if path:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     commit = (REPO_ROOT / "api-contract.pin").read_text(encoding="utf-8").split()[0]
-    with urllib.request.urlopen(CONTRACT_URL.format(commit=commit), timeout=30) as response:
-        return json.loads(response.read())
+    url = CONTRACT_URL.format(commit=commit)
+    attempt = 0
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                return json.loads(response.read())
+        except OSError as exc:
+            if attempt == 3:
+                raise SystemExit(f"extractor: cannot download {url}: {exc}") from exc
+        time.sleep(2**attempt)
+        attempt += 1
 
 
 def _reached(method: Method, sources: Sources) -> tuple[set[str], list[tuple[str, str]]]:
@@ -403,6 +416,14 @@ def _methods(contract: dict[str, Any], sources: Sources) -> list[Method]:
         if not method.route:
             _, walked = _reached(method, sources)
             method.route = next((routes[pair] for pair in walked if pair in routes), "")
+        # Without one, the page would silently lose the API's codes.
+        if not method.route:
+            raise SystemExit(f"extractor: no route found for {method.name}")
+
+    called = set().union(*(_reached(method, sources)[0] for method in methods))
+    unused = [name for name in SDK_CODES_BY_CALL if name not in called]
+    if unused:
+        raise SystemExit(f"extractor: no method calls {', '.join(unused)} (SDK_CODES_BY_CALL)")
     return methods
 
 
@@ -494,7 +515,7 @@ def _example_block(method: Method) -> str:
     """`examples/<namespace>_<func>.py`, else the first example that calls the method."""
     path = EXAMPLES_DIR / f"{method.name.replace('.', '_')}.py"
     if not path.exists():
-        call = f".{method.func.name}("
+        call = f"{method.name}("
         path = next(
             (p for p in sorted(EXAMPLES_DIR.glob("*.py")) if call in p.read_text("utf-8")),
             path,

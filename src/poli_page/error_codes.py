@@ -33,7 +33,8 @@ INVALID_RESPONSE = "invalid_response"
 IO_ERROR = "io_error"
 """A file cannot be written (`render_to_file`: `Failed to write PDF: <path>: <reason>`) or read
 (`documents.verify_file`: `Failed to read file: <path>: <reason>`, also for a path that is not a
-regular file; no request is sent). An `OSError` is the `__cause__`. Never retryable.
+regular file; no request is sent). The `OSError`, when there is one, is the `__cause__`. Never
+retryable.
 """
 
 # Auth.

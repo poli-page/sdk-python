@@ -27,6 +27,8 @@ import base64
 import contextlib
 import email.utils
 import hashlib
+import importlib.util
+import io
 import json
 import os
 import re
@@ -36,6 +38,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -956,7 +960,14 @@ def _git_history(tmp: Path) -> str:
             return git_dir
     clone = tmp / "history"
     url = "https://github.com/poli-page/sdk-python"
-    subprocess.run(["git", "clone", "--no-checkout", "--quiet", url, str(clone)], check=True)
+    command = ["git", "clone", "--no-checkout", "--quiet", url, str(clone)]
+    for _ in range(3):
+        with contextlib.suppress(subprocess.SubprocessError):
+            subprocess.run(command, check=True, timeout=120)
+            break
+        shutil.rmtree(clone, ignore_errors=True)
+    else:
+        subprocess.run(command, check=True, timeout=120)
     return str(clone / ".git")
 
 
@@ -969,6 +980,45 @@ def _table(page: str, prop: str) -> list[dict[str, Any]]:
     """The rows of the page's `ParamsTable` (`params`) or `ErrorTable` (`errors`) blocks."""
     found = re.findall(rf"^<\w+Table {prop}=\{{(.*)\}} />$", page, re.MULTILINE)
     return [row for rows in found for row in cast(list[dict[str, Any]], json.loads(rows))]
+
+
+@pytest.mark.parametrize(
+    ("failures", "downloads"),
+    [
+        ([], True),
+        ([429, 503, TimeoutError], True),
+        ([500, 500, 500, 500], False),
+    ],
+)
+def test_extractor_retries_the_contract_download(
+    monkeypatch: pytest.MonkeyPatch, failures: list[int | type[OSError]], downloads: bool
+) -> None:
+    path = _REPO_ROOT / "scripts" / "extract-api" / "main.py"
+    spec = importlib.util.spec_from_file_location("extract_api", path)
+    assert spec is not None and spec.loader is not None
+    extractor = importlib.util.module_from_spec(spec)
+    # `dataclass` looks its module up here.
+    monkeypatch.setitem(sys.modules, spec.name, extractor)
+    spec.loader.exec_module(extractor)
+    monkeypatch.delenv("POLI_CONTRACT", raising=False)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    left = list(failures)
+
+    def urlopen(url: str, timeout: float) -> io.BytesIO:
+        if not left:
+            return io.BytesIO(b'{"formatVersion": 4}')
+        failure = left.pop(0)
+        if isinstance(failure, int):
+            raise urllib.error.HTTPError(url, failure, "failed", None, None)  # type: ignore[arg-type]
+        raise failure
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    if downloads:
+        assert extractor._load_contract() == {"formatVersion": 4}
+    else:
+        with pytest.raises(SystemExit, match="cannot download"):
+            extractor._load_contract()
+    assert left == []
 
 
 # ---------------------------------------------------------------------------
@@ -1164,6 +1214,53 @@ else:
         assert codes, method["route"]
         assert sorted(codes - {row["code"] for row in _table(page, "errors")}) == []
 
+    _HTTP = {"network_error", "timeout"}
+    _JSON = _HTTP | {"invalid_response"}
+    _RENDER = _JSON | {"PROJECT_REQUIRED_FOR_DOCUMENT"}
+    _DOWNLOAD = _RENDER | {"DOWNLOAD_FAILED"}
+
+    @pytest.mark.parametrize(
+        ("slug", "calls", "sdk_codes"),
+        [
+            ("render-document", "render.document", _RENDER),
+            ("render-preview", "render.preview", _HTTP | {"PROJECT_REQUIRED_FOR_DOCUMENT"}),
+            ("render-pdf", "render.pdf", _DOWNLOAD),
+            ("render-pdf-stream", "render.pdfStream", _DOWNLOAD),
+            ("render-to-file", "render.document", _DOWNLOAD | {"io_error"}),
+            ("documents-preview", "documents.preview", _HTTP),
+            ("documents-verify-bytes", "documents.verify", _JSON),
+            ("documents-verify-file", "documents.verify", _JSON | {"io_error"}),
+        ],
+    )
+    def test_method_page_lists_what_the_sdk_raises(
+        slug: str, calls: str, sdk_codes: set[str], reference: Path
+    ) -> None:
+        pages = reference / "docs" / "src" / "content" / "docs" / "reference" / "methods"
+        page = (pages / f"{slug}.mdx").read_text(encoding="utf-8")
+        codes = {row["code"] for row in _table(page, "errors")}
+        assert codes & set(POLICY["sdkErrors"]) == sdk_codes
+        # A helper's page also lists the API codes of the route it calls.
+        route = next(m["route"] for m in CONTRACT["sdkMethods"] if m["method"] == calls)
+        rows = {r["code"] for r in CONTRACT["errors"] if f"{r['method']} {r['route']}" == route}
+        assert rows, route
+        assert sorted(rows - codes) == []
+
+    def test_render_pages_list_the_local_code_without_an_api_row(tmp_path: Path) -> None:
+        # The SDK raises it itself, whatever the contract's rows say.
+        _copy_docs_inputs(tmp_path)
+        code = "PROJECT_REQUIRED_FOR_DOCUMENT"
+        contract = json.loads(Path(CENSUS_CONTRACT).read_text(encoding="utf-8"))
+        contract["errors"] = [row for row in contract["errors"] if row["code"] != code]
+        edited = tmp_path / "contract.json"
+        edited.write_text(json.dumps(contract), encoding="utf-8")
+        run = _extract(tmp_path, str(edited))
+        assert run.returncode == 0, run.stderr
+        pages = tmp_path / "docs" / "src" / "content" / "docs" / "reference" / "methods"
+        slugs = ("render-document", "render-preview", "render-pdf", "render-pdf-stream")
+        for slug in (*slugs, "render-to-file"):
+            page = (pages / f"{slug}.mdx").read_text(encoding="utf-8")
+            assert code in {row["code"] for row in _table(page, "errors")}, slug
+
     def test_errors_page_lists_the_contract_codes(reference: Path) -> None:
         directory = reference / "docs" / "src" / "content" / "docs" / "reference"
         rows = _table((directory / "errors.mdx").read_text(encoding="utf-8"), "errors")
@@ -1204,6 +1301,47 @@ else:
         run = _extract(tmp_path, str(edited))
         assert run.returncode == 1, run.stderr
         assert missing in run.stderr
+
+    @pytest.mark.parametrize(
+        ("file", "old", "new", "message"),
+        [
+            pytest.param(
+                "examples/documents_preview.py",
+                None,
+                None,
+                "no example calls documents.preview",
+                id="a method without an example",
+            ),
+            pytest.param(
+                "src/poli_page/fs.py",
+                "_open_part",
+                "_open_target",
+                "no method calls _open_part",
+                id="a renamed function that raises a code",
+            ),
+            pytest.param(
+                "src/poli_page/_documents.py",
+                "return self.verify(_sha256_hex_of_file(path))",
+                "verify = self.verify\n        return verify(_sha256_hex_of_file(path))",
+                "no route found for documents.verify_file",
+                id="a helper whose call is not followed",
+            ),
+        ],
+    )
+    def test_extractor_fails_on_a_source_it_cannot_follow(
+        file: str, old: str | None, new: str | None, message: str, tmp_path: Path
+    ) -> None:
+        _copy_docs_inputs(tmp_path)
+        path = tmp_path / file
+        if old is None or new is None:
+            path.unlink()
+        else:
+            source = path.read_text(encoding="utf-8")
+            assert old in source
+            path.write_text(source.replace(old, new), encoding="utf-8")
+        run = _extract(tmp_path, CENSUS_CONTRACT)
+        assert run.returncode == 1, run.stderr
+        assert message in run.stderr
 
     def test_extractor_downloads_the_pinned_contract(tmp_path: Path) -> None:
         # The docs workflow sets no POLI_CONTRACT.
