@@ -25,6 +25,9 @@ a breaking change bumps the minor version.
   value is kept as is) and `delete_after` the ISO 8601 time an ephemeral document is deleted
   (`None` for a permanent one). Both are `None` on an API that does not send them. The SDK never
   compares `delete_after` with its clock: a deleted document is `410 DOCUMENT_GONE`.
+- `diagnostics` on `DocumentDescriptor` and `AsyncDocumentDescriptor`: what a render did silently,
+  as a list of `Diagnostic` (`kind`, `message`, `element_id`, `path`). An unknown kind is kept as
+  is. It is `None` when the API does not send it, as on `documents.get`.
 
 ### Changed
 

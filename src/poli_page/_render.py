@@ -26,6 +26,7 @@ from poli_page._errors import PoliPageError
 from poli_page._transport import RENDER_WIRE_FIELDS, from_wire, parse_page_count, to_wire
 from poli_page.types import (
     AsyncDocumentDescriptor,
+    Diagnostic,
     DocumentDescriptor,
     DocumentPreviewResult,
     Orientation,
@@ -196,7 +197,23 @@ def _descriptor_init_kwargs(raw: dict[str, Any]) -> dict[str, Any]:
         # An API older than 0.26 sends neither: both read as None, never a default.
         "delete_after": cast("str | None", snake.get("delete_after")),
         "storage": cast("str | None", snake.get("storage")),
+        # `documents.get` and an older API send none: None, never an empty list.
+        "diagnostics": _parse_diagnostics(snake.get("diagnostics")),
     }
+
+
+def _parse_diagnostics(raw: list[dict[str, Any]] | None) -> list[Diagnostic] | None:
+    if raw is None:
+        return None
+    return [
+        Diagnostic(
+            kind=item["kind"],
+            message=item["message"],
+            element_id=item.get("elementId"),
+            path=item.get("path"),
+        )
+        for item in raw
+    ]
 
 
 def _build_descriptor(client: PoliPage, raw: dict[str, Any]) -> DocumentDescriptor:

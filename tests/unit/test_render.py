@@ -18,6 +18,7 @@ import pytest
 import respx
 
 from poli_page import (
+    Diagnostic,
     DocumentDescriptor,
     InternalServerError,
     PoliPage,
@@ -165,6 +166,45 @@ class TestRenderDocument:
         doc = client.render.document(PROJECT_MODE_INPUT)  # type: ignore[arg-type]
         assert doc.delete_after == delete_after
         assert doc.storage == storage
+
+    @pytest.mark.parametrize(
+        ("overrides", "expected"),
+        [
+            ({"diagnostics": []}, []),
+            (
+                {
+                    "diagnostics": [
+                        {"kind": "clipped", "message": "Clipped.", "elementId": "total"},
+                        {"kind": "missing-asset", "message": "No asset.", "path": "logo.png"},
+                        {"kind": "dropped-font", "message": "No font.", "path": "brand.woff2"},
+                    ]
+                },
+                [
+                    Diagnostic("clipped", "Clipped.", element_id="total", path=None),
+                    Diagnostic("missing-asset", "No asset.", element_id=None, path="logo.png"),
+                    Diagnostic("dropped-font", "No font.", element_id=None, path="brand.woff2"),
+                ],
+            ),
+            # The kind is an open set: an unknown one is kept, never dropped or refused.
+            (
+                {"diagnostics": [{"kind": "new-kind", "message": "Something."}]},
+                [Diagnostic("new-kind", "Something.", element_id=None, path=None)],
+            ),
+            # Not sent (an older API): None, never an invented empty list.
+            ({}, None),
+        ],
+        ids=["empty", "each-kind", "unknown-kind", "absent"],
+    )
+    @respx.mock
+    def test_descriptor_parses_diagnostics(
+        self,
+        client: PoliPage,
+        overrides: dict[str, object],
+        expected: list[Diagnostic] | None,
+    ) -> None:
+        respx.post(f"{TEST_BASE_URL}/v1/render").mock(return_value=_descriptor_response(overrides))
+        doc = client.render.document(PROJECT_MODE_INPUT)  # type: ignore[arg-type]
+        assert doc.diagnostics == expected
 
     def test_descriptor_has_no_version_field(self) -> None:
         from dataclasses import fields

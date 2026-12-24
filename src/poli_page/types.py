@@ -92,6 +92,20 @@ class RenderInput(TypedDict, total=False):
 
 
 @dataclass(frozen=True, slots=True)
+class Diagnostic:
+    """Something a render did silently, in `DocumentDescriptor.diagnostics`."""
+
+    kind: str
+    """`clipped`, `missing-asset` or `dropped-font` today; an open set, returned as the API
+    sent it."""
+    message: str
+    element_id: str | None
+    """The id of the element, sent for `clipped`; `None` when not sent."""
+    path: str | None
+    """The path of the file, sent for `missing-asset` and `dropped-font`; `None` when not sent."""
+
+
+@dataclass(frozen=True, slots=True)
 class DocumentPreviewResult:
     """Result of `client.documents.preview(id)` (spec §6.2) and `client.render.preview(input)`.
 
@@ -293,6 +307,9 @@ class _DocumentDescriptorBase:
     storage: str | None = None
     """How the document is kept: `"ephemeral"` or `"permanent"` today, an open set (an
     unknown value is returned as is); `None` when the API does not send it."""
+    diagnostics: list[Diagnostic] | None = None
+    """What the render did silently, an empty list when nothing; `None` when the API does not
+    send it, as on `documents.get`."""
 
 
 _NO_CLIENT_MESSAGE = (

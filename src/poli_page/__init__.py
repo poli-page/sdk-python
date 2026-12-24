@@ -21,6 +21,7 @@ from poli_page._version import __version__
 from poli_page.fs import async_render_to_file, render_to_file
 from poli_page.types import (
     AsyncDocumentDescriptor,
+    Diagnostic,
     DocumentDescriptor,
     DocumentPreviewResult,
     DocumentProof,
@@ -58,6 +59,7 @@ __all__ = [
     "AuthenticationError",
     "BadRequestError",
     "ConflictError",
+    "Diagnostic",
     "DocumentDescriptor",
     "DocumentPreviewResult",
     "DocumentProof",
