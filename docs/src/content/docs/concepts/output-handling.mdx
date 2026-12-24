@@ -49,6 +49,8 @@ The descriptor also says how long the document itself is kept. `storage` is `"ep
 
 <Code code={documentRetentionExample} lang="python" />
 
+A render can succeed and still have done something silently. `diagnostics` on the descriptor of `render.document` lists it, and is an empty list when there is nothing to report. Each `Diagnostic` has a `kind` and a `message`: `clipped` (with the `element_id` of the element), `missing-asset` or `dropped-font` (both with the `path` of the file). Treat `kind` as an open set and keep a fallback for one you do not know. `diagnostics` is `None` when the API does not send it, as on `documents.get`.
+
 ## Example
 
 A stored document from render to deletion:
