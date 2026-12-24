@@ -36,6 +36,9 @@ a breaking change bumps the minor version.
   are not exposed by the SDK.
 - The contract test runs the contract's census: the public methods, params and error codes of
   the SDK are those of the contract, nothing missing and nothing extra.
+- The API reference pages take their methods, params and error codes from the pinned contract
+  instead of hand-written lists. They gain the `render.preview` and `auth.whoami` pages, and every
+  constant of `poli_page.error_codes` now has a docstring.
 
 ### Removed
 

@@ -67,14 +67,23 @@ class RenderInput(TypedDict, total=False):
     """
 
     project: Required[str]
+    """Slug of the project."""
     template: Required[str]
+    """Slug of the template in the project."""
     data: Required[Mapping[str, Any]]
+    """Data the template is rendered with; `{}` when it needs none."""
     format: NotRequired[PageFormat]
+    """Page format."""
     orientation: NotRequired[Orientation]
+    """Page orientation."""
     locale: NotRequired[str]
+    """Locale of the render."""
     metadata: NotRequired[RenderMetadata]
+    """Free-form caller metadata; primitive values only."""
     idempotency_key: NotRequired[str]
+    """Sent as the `Idempotency-Key` header."""
     timeout: NotRequired[float]
+    """Per-call deadline in seconds, in place of the client's."""
 
 
 # ---------------------------------------------------------------------------
@@ -163,6 +172,7 @@ class ThumbnailOptions(TypedDict, total=False):
     width: NotRequired[int]
     """Thumbnail width in pixels, 50-2000."""
     format: NotRequired[Literal["jpeg", "webp", "png"]]
+    """Image format; the API's default is `jpeg`."""
     quality: NotRequired[int]
     """Image quality 1-100, `jpeg` only."""
     pages: NotRequired[list[int]]
