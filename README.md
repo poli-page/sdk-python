@@ -24,6 +24,17 @@ pip install poli-page
 
 Requires Python 3.11 or later.
 
+### Install from a commit
+
+`main` carries the next version, so an integration can follow it before the release is on PyPI:
+
+```bash
+pip install "poli-page @ git+https://github.com/poli-page/sdk-python@<commit>"
+uv add git+https://github.com/poli-page/sdk-python --rev <commit>
+```
+
+`uv add` keeps the requirement `poli-page` and records the commit under `[tool.uv.sources]`, so only your checkout uses it, not the package you publish.
+
 ## Quick start
 
 ### Render a template by slug

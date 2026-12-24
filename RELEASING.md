@@ -12,7 +12,17 @@ Both `scripts/release.sh` and the Publish workflow refuse a version whose
 major.minor differs from the contract version pinned in
 `api-contract.pin` (`scripts/check-contract-version.sh`).
 
+`main` carries the next version in `src/poli_page/_version.py`, so an install
+from one of its commits reports it. The first change with a CHANGELOG entry after
+a release bumps it.
+
+The same script refuses a release that removes a public symbol of the last one
+without a breaking bump: a new major, or a new minor while on 0.x. It compares
+the checkout with the newest `vX.Y.Z` tag of `origin` below the release
+(`scripts/public_symbols.py` lists the symbols of each). It also refuses to run
+while the tag of a release is only local: push it first.
+
 ## Steps
 
-The release steps, from the version bump to the upload, are in
+The release steps, from the version check to the upload, are in
 [CONTRIBUTING.md](CONTRIBUTING.md#releasing).

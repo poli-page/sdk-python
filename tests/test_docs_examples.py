@@ -43,6 +43,8 @@ EXAMPLES = sorted(
 ALLOWED_LINES: dict[str, tuple[str, ...]] = {
     "bash": (
         r"(pip install|uv add|poetry add) poli-page",
+        r'pip install "poli-page @ git\+https://github\.com/poli-page/sdk-python@<commit>"',
+        r"uv add git\+https://github\.com/poli-page/sdk-python --rev <commit>",
         r"python demo/(sync|async)_demo\.py",
         r"export POLI_PAGE_API_KEY=pp_sandbox_x",
     ),
