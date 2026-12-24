@@ -48,6 +48,12 @@ def _git(cwd: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
+def _executable(path: Path, body: str) -> None:
+    path.parent.mkdir(parents=True)
+    path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+    path.chmod(0o755)
+
+
 class Contract:
     """A local contract repository and a checkout of the SDK layout that pins one commit."""
 
@@ -193,6 +199,10 @@ RELEASED = {
         "        self.timeout: float = timeout\n"
         "        self._api_key = api_key\n"
         "    def close(self): ...\n"
+        "    def __enter__(self): ...\n"
+        "    def __exit__(self, exc_type, exc, tb): ...\n"
+        "    async def __aenter__(self): ...\n"
+        "    async def __aexit__(self, exc_type, exc, tb): ...\n"
         "    def render(self, input, *, retries=0): ...\n"
         "    def _request(self, path): ...\n"
         "def _helper(): ...\n"
@@ -214,6 +224,15 @@ RELEASED = {
         ("_client.py", "api_key=None, ", "", "PoliPage(api_key)"),
         ("_client.py", "self.timeout: float", "self._timeout: float", "PoliPage.timeout"),
         ("_client.py", "    request_id: str\n", "    pass\n", "PoliPage.request_id"),
+        ("_client.py", "    def __enter__(self): ...\n", "", "PoliPage.__enter__"),
+        ("_client.py", "    def __exit__(self, exc_type, exc, tb): ...\n", "", "PoliPage.__exit__"),
+        ("_client.py", "    async def __aenter__(self): ...\n", "", "PoliPage.__aenter__"),
+        (
+            "_client.py",
+            "    async def __aexit__(self, exc_type, exc, tb): ...\n",
+            "",
+            "PoliPage.__aexit__",
+        ),
     ],
 )
 def test_fails_for_a_removed_public_symbol_without_a_breaking_bump(
@@ -280,6 +299,34 @@ def test_compares_with_the_newest_release_below_this_one(contract: Contract) -> 
     assert "of v0.29.10" in result.stderr
     assert "poli_page.error_codes.TIMEOUT" in result.stderr
     assert "ABORTED" not in result.stderr
+
+
+def test_fails_while_the_last_release_has_a_tag_that_origin_lacks(
+    contract: Contract, tmp_path: Path
+) -> None:
+    contract.release("0.19.0", RELEASED)
+    origin = tmp_path / "origin"
+    _git(tmp_path, "clone", "-q", str(contract.sdk), str(origin))
+    _git(contract.sdk, "remote", "set-url", "origin", str(origin))
+    # scripts/release.sh tags locally; pushing the tag is a separate step.
+    contract.release("0.29.0", RELEASED)
+    contract.pin_released("0.29.1")
+    result = contract.check("0.29.1")
+    assert result.returncode == 1, result.stdout
+    assert "push v0.29.0 first" in result.stderr
+
+
+def test_lists_the_symbols_with_the_python_of_the_venv(
+    contract: Contract, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    contract.release("0.29.0", RELEASED)
+    contract.pin_released("0.29.1")
+    # A python3 too old for the script, as macOS's own is; release.sh uses .venv's.
+    _executable(tmp_path / "bin" / "python3", "exit 1")
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    _executable(contract.sdk / ".venv" / "bin" / "python", f'exec "{sys.executable}" "$@"')
+    result = contract.check("0.29.1")
+    assert result.returncode == 0, result.stderr
 
 
 def test_fetches_the_last_release_into_a_shallow_checkout(

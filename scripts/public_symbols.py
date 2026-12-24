@@ -11,7 +11,8 @@ it installs anything.
 A symbol is a name of a public module (`poli_page.x`, `poli_page.fs.x`; `__all__` where a
 module has one), a parameter of its functions (`…(name)`), or a member of a public class,
 wherever that class is defined: `Class.member`, `Class.method(name)`, and `Class(name)` for
-its constructor. Members inherited from a class of the package count.
+its constructor. Members inherited from a class of the package count, and so do the methods
+behind `with` and `async with`.
 """
 
 from __future__ import annotations
@@ -26,6 +27,9 @@ from pathlib import Path, PurePosixPath
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 PACKAGE = "src/poli_page"
+# Public despite their underscores: what `with` and `async with` call. Callers never pass
+# their parameters, so only their names are symbols.
+CONTEXT_MANAGER = {"__enter__", "__exit__", "__aenter__", "__aexit__"}
 
 
 def is_public(name: str) -> bool:
@@ -59,7 +63,9 @@ def members(name: str, classes: dict[str, ast.ClassDef]) -> dict[str, list[str]]
                 if owner == "self" and attribute.isidentifier() and is_public(attribute):
                     found[attribute] = [f".{attribute}"]
         elif isinstance(node, Function):
-            if is_public(node.name):
+            if node.name in CONTEXT_MANAGER:
+                found[node.name] = [f".{node.name}"]
+            elif is_public(node.name):
                 method = f".{node.name}"
                 found[node.name] = [method, *(f"{method}({each})" for each in parameters(node))]
         else:

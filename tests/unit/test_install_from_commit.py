@@ -26,11 +26,15 @@ def test_a_commit_installs_with_the_version_of_version_py(tmp_path: Path) -> Non
     # What `pip install git+…@<commit>` does: clone the commit, build its wheel.
     clone, dist = tmp_path / "clone", tmp_path / "dist"
     _run("git", "clone", "-q", str(REPO_ROOT), str(clone))
+    # The clone's, not the imported one: a bump not committed yet is not in the wheel.
+    source = (clone / "src" / "poli_page" / "_version.py").read_text(encoding="utf-8")
+    version = re.findall(r'^__version__ = "([^"]+)"', source, flags=re.MULTILINE)[0]
+    # The build's isolated environment downloads hatchling: this test needs the network.
     _run(sys.executable, "-m", "build", "--wheel", "--outdir", str(dist), str(clone))
     (wheel,) = dist.glob("*.whl")
     with zipfile.ZipFile(wheel) as archive:
-        metadata = archive.read(f"poli_page-{__version__}.dist-info/METADATA").decode()
-    assert f"Version: {__version__}" in metadata.splitlines()
+        metadata = archive.read(f"poli_page-{version}.dist-info/METADATA").decode()
+    assert f"Version: {version}" in metadata.splitlines()
 
 
 def test_the_version_is_ahead_of_the_last_release_while_changes_are_unreleased() -> None:

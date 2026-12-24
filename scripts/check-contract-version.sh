@@ -15,7 +15,8 @@
 # It then compares the public symbols of the checkout with those of the last
 # release, the newest `vX.Y.Z` tag of `origin` below this version, which it
 # fetches (scripts/public_symbols.py). A removed one needs a new major, or a
-# new minor while on 0.x.
+# new minor while on 0.x. It fails when a newer local tag below this version is
+# not on `origin`.
 #
 # Run by scripts/release.sh and by the Publish workflow. API_CONTRACT_REMOTE
 # overrides the contract repository (the tests point it at a local one).
@@ -78,12 +79,16 @@ echo "API contract $matching ($short_sha) matches release v$version"
 # the Publish workflow runs on, is not below it.
 sdk_tags="$(git -C "$REPO_ROOT" ls-remote --tags origin)" || fail "cannot list the tags of origin"
 released="$(awk '{ sub(/^refs\/tags\//, "", $2); print $2 }' <<<"$sdk_tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)"
-last="$(printf '%s\n' "$released" "v$release_numbers" | sort -u -V |
+# scripts/release.sh tags locally: a release whose tag is not pushed yet counts too.
+local_tags="$(git -C "$REPO_ROOT" tag --list 'v*')" || fail "cannot list the local tags"
+local_released="$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$local_tags" || true)"
+last="$(printf '%s\n' "$released" "$local_released" "v$release_numbers" | sed '/^$/d' | sort -u -V |
 	awk -v this="v$release_numbers" '$0 == this { print previous; exit } { previous = $0 }')"
 if [ -z "$last" ]; then
 	echo "no release before v$version: no public symbol to compare"
 	exit 0
 fi
+grep -Fxq "$last" <<<"$released" || fail "origin lacks the tag of the last release: push $last first"
 
 # Breaking, as `^` ranges read it: a new major, or a new minor while on 0.x.
 [[ "$last" =~ ^v([0-9]+)\.([0-9]+)\. ]]
@@ -93,7 +98,9 @@ if [ "$release_major" != "${BASH_REMATCH[1]}" ] ||
 	exit 0
 fi
 
-python="$(command -v python3 || command -v python)" || fail "no python interpreter found"
+# The interpreter release.sh picks: the project's .venv when present.
+python="$REPO_ROOT/.venv/bin/python"
+[ -x "$python" ] || python="$(command -v python3 || command -v python)" || fail "no python interpreter found"
 git -C "$REPO_ROOT" fetch --quiet --no-tags origin "refs/tags/$last" || fail "cannot fetch $last from origin"
 before="$("$python" "$REPO_ROOT/scripts/public_symbols.py" "$REPO_ROOT" FETCH_HEAD)" || fail "cannot list the public symbols of $last"
 after="$("$python" "$REPO_ROOT/scripts/public_symbols.py" "$REPO_ROOT")" || fail "cannot list the public symbols of the checkout"
