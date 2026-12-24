@@ -37,7 +37,6 @@ dev = [
     "mypy>=1.10",
     "build>=1",
     "twine>=5",
-    "pdoc>=14",
     # The grammars the contract's census reads the SDK with, at the versions its
     # census/requirements.txt pins.
     "tree-sitter==0.23.2",

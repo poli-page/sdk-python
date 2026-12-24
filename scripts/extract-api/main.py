@@ -9,8 +9,17 @@ per public method under `docs/src/content/docs/reference/methods/`, plus
 Implementation: stdlib `ast`. No third-party deps — keeps the CI step lean
 and avoids pulling griffe into the docs build.
 
-Source of truth for code examples: `examples/<slug>.py` at the repo root.
-Each method page embeds its example verbatim; missing files fail the build.
+Which methods, params and error codes exist comes from the API contract's
+`contract.json`: the file `POLI_CONTRACT` names, else the one of the commit
+`api-contract.pin` names, downloaded. `surface.map` maps the contract's names
+to the SDK's classes. Signatures, types and docstrings come from the source.
+The build fails on a method or param the SDK lacks and on a code that has no
+docstring in `error_codes.py`.
+
+Source of truth for code examples: `examples/` at the repo root. A method page
+embeds `examples/<namespace>_<function>.py` verbatim, else the first example
+that calls the method by that name (`documents.verify_file(`); the build fails
+without one.
 """
 
 from __future__ import annotations
@@ -18,211 +27,108 @@ from __future__ import annotations
 import ast
 import datetime as dt
 import json
+import os
 import re
 import shutil
 import sys
 import textwrap
-from dataclasses import dataclass, field
+import time
+import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 SRC_ROOT = REPO_ROOT / "src" / "poli_page"
 EXAMPLES_DIR = REPO_ROOT / "examples"
 REFERENCE_OUT = REPO_ROOT / "docs" / "src" / "content" / "docs" / "reference"
-EXTRACTOR_VERSION = "0.1.0"
+EXTRACTOR_VERSION = "0.2.0"
 
-# Method canonical slug + example file per public method on the sync client.
-# Order matters: it drives the order of the Methods sidebar group.
-METHODS: list[dict[str, str]] = [
-    {
-        "slug": "render-pdf",
-        "name": "render.pdf",
-        "class": "RenderSync",
-        "func": "pdf",
-        "example": "render_pdf.py",
-    },
-    {
-        "slug": "render-pdf-stream",
-        "name": "render.pdf_stream",
-        "class": "RenderSync",
-        "func": "pdf_stream",
-        "example": "render_pdf_stream.py",
-    },
-    {
-        "slug": "render-document",
-        "name": "render.document",
-        "class": "RenderSync",
-        "func": "document",
-        "example": "render_document.py",
-    },
-    {
-        "slug": "documents-get",
-        "name": "documents.get",
-        "class": "DocumentsSync",
-        "func": "get",
-        "example": "documents_get.py",
-    },
-    {
-        "slug": "documents-preview",
-        "name": "documents.preview",
-        "class": "DocumentsSync",
-        "func": "preview",
-        "example": "documents_preview.py",
-    },
-    {
-        "slug": "documents-thumbnails",
-        "name": "documents.thumbnails",
-        "class": "DocumentsSync",
-        "func": "thumbnails",
-        "example": "documents_thumbnails.py",
-    },
-    {
-        "slug": "documents-delete",
-        "name": "documents.delete",
-        "class": "DocumentsSync",
-        "func": "delete",
-        "example": "documents_delete.py",
-    },
-    {
-        "slug": "documents-proof",
-        "name": "documents.proof",
-        "class": "DocumentsSync",
-        "func": "proof",
-        "example": "documents_proof.py",
-    },
-    {
-        "slug": "documents-verify",
-        "name": "documents.verify",
-        "class": "DocumentsSync",
-        "func": "verify",
-        "example": "documents_verify.py",
-    },
-    {
-        "slug": "documents-verify-bytes",
-        "name": "documents.verify_bytes",
-        "class": "DocumentsSync",
-        "func": "verify_bytes",
-        "example": "documents_verify.py",
-    },
-    {
-        "slug": "documents-verify-file",
-        "name": "documents.verify_file",
-        "class": "DocumentsSync",
-        "func": "verify_file",
-        "example": "documents_verify.py",
-    },
-    {
-        "slug": "render-to-file",
-        "name": "render_to_file",
-        "module": "fs",
-        "func": "render_to_file",
-        "example": "render_to_file.py",
-    },
-]
+CONTRACT_URL = "https://raw.githubusercontent.com/poli-page/api-contract/{commit}/contract.json"
 
-# Public types to document (resolved from src/poli_page/types.py).
-PUBLIC_TYPES = [
-    "RenderInput",
-    "RenderMetadata",
-    "DocumentPreviewResult",
-    "DocumentDescriptor",
-    "AsyncDocumentDescriptor",
-    "Thumbnail",
-    "ThumbnailOptions",
-    "DocumentProofResult",
-    "DocumentProof",
-    "DocumentProofDocument",
-    "DocumentProofHashes",
-    "VerifyResult",
-    "IntegrityMatch",
-    "PageFormat",
-    "Orientation",
-    "Environment",
-    "RetryEvent",
-    "OnRetry",
-    "OnError",
-]
-
-# Per-method error mapping. The extractor cannot reliably infer which API
-# codes each endpoint raises from source comments — we encode it here once,
-# in lockstep with the API spec, and update on changes.
-# Codes a render can return; the byte-returning methods add DOWNLOAD_FAILED
-# for the presigned-URL fetch that follows the render.
-_RENDER_ERRORS: list[dict[str, str]] = [
-    {"code": "PROJECT_REQUIRED_FOR_DOCUMENT", "when": "Input without a `project`. Rejected locally before the HTTP call."},
-    {"code": "VALIDATION_ERROR", "when": "The request body failed validation."},
-    {"code": "INVALID_API_KEY", "when": "The API key is malformed or revoked."},
-    {"code": "PROJECT_NOT_FOUND", "when": "No project with this slug in the organization."},
-    {"code": "PROJECT_NOT_IN_ENVIRONMENT", "when": "The project is not published in the key's environment."},
-    {"code": "TEMPLATE_NOT_FOUND", "when": "The template is not in the project's copy published in the key's environment."},
-    {"code": "TEMPLATE_ERROR", "when": "The engine rejected the template or its data."},
-    {"code": "TEMPLATE_UNSAFE", "when": "The template, a partial or an SVG asset holds an injection attempt (400); `detail` names it. Not retried: fix the template."},
-    {"code": "EMPTY_DOCUMENT", "when": "The render produced zero pages."},
-    {"code": "RENDER_BODY_TOO_LARGE", "when": "The request body is over the API's size limit (413)."},
-    {"code": "DOCUMENT_TOO_LARGE", "when": "The document exceeds an engine cap (413)."},
-    {"code": "QUOTA_EXCEEDED", "when": "Monthly quota reached (429). Not retried: it lasts until the monthly reset."},
-    {"code": "OVERAGE_CAP_EXCEEDED", "when": "Overage cap reached on a paid tier (429). Not retried: it lasts until the monthly reset."},
-    {"code": "RATE_LIMIT_EXCEEDED", "when": "Per-key render rate limit reached. Retryable."},
-    {"code": "PUBLISH_IN_PROGRESS", "when": "The project is being published into this environment (503 with `Retry-After`). Retryable."},
-    {"code": "RENDER_TIMEOUT", "when": "The engine's time budget expired (504). Retryable."},
-    {"code": "timeout", "when": "Request exceeded the configured `timeout`. Retryable."},
-    {"code": "network_error", "when": "TCP/TLS-level failure reaching the API. Retryable."},
-    {"code": "STORAGE_ACCESS_DENIED", "when": "The organization's own storage bucket refuses access (502). Not retried: restore the bucket role, then call again."},
-    {"code": "INTERNAL_ERROR", "when": "The API returned 5xx. Retryable."},
-]
-_DOWNLOAD_FAILED = {"code": "DOWNLOAD_FAILED", "when": "The S3 second-hop download for the rendered PDF failed."}
-_DOCUMENT_READ_ERRORS: list[dict[str, str]] = [
-    {"code": "DOCUMENT_NOT_FOUND", "when": "No stored document matches the supplied id."},
-    {"code": "DOCUMENT_GONE", "when": "The document was deleted, or is a `sandbox` document older than 30 days."},
-    {"code": "FORBIDDEN", "when": "The document belongs to another organization or another environment than the key's."},
-    {"code": "INVALID_API_KEY", "when": "The API key is malformed or revoked."},
-    {"code": "INTERNAL_ERROR", "when": "The API returned 5xx. Retryable."},
-]
-
-_VERIFY_ERRORS: list[dict[str, str]] = [
-    {"code": "VALIDATION_ERROR", "when": "The hash is not 64 lowercase hex characters. The SDK sends it as given."},
-    {"code": "INVALID_API_KEY", "when": "The API key is malformed or revoked."},
-    {"code": "INTERNAL_ERROR", "when": "The API returned 5xx. Retryable."},
-    {"code": "invalid_response", "when": "The API answered 2xx with a body that is not JSON. Never retried."},
-]
-
-METHOD_ERRORS: dict[str, list[dict[str, str]]] = {
-    "render-pdf": [*_RENDER_ERRORS, _DOWNLOAD_FAILED],
-    "render-pdf-stream": [*_RENDER_ERRORS, _DOWNLOAD_FAILED],
-    "render-document": _RENDER_ERRORS,
-    "documents-get": _DOCUMENT_READ_ERRORS,
-    "documents-preview": _DOCUMENT_READ_ERRORS,
-    "documents-thumbnails": [
-        *_DOCUMENT_READ_ERRORS[:3],
-        {"code": "THUMBNAILS_NOT_AVAILABLE", "when": "Thumbnails are not available on the organization's tier (Free)."},
-        {"code": "VALIDATION_ERROR", "when": "Thumbnail options are out of bounds."},
-        *_DOCUMENT_READ_ERRORS[3:],
-    ],
-    "documents-delete": [
-        {"code": "DOCUMENT_NOT_FOUND", "when": "No stored document matches the supplied id. An already-deleted document is not an error (`204`)."},
-        {"code": "FORBIDDEN", "when": "The document belongs to another organization or another environment than the key's."},
-        {"code": "ENVIRONMENT_PROTECTED", "when": "The environment is protected and the key's role is not owner or admin."},
-        {"code": "INVALID_API_KEY", "when": "The API key is malformed or revoked."},
-        {"code": "INTERNAL_ERROR", "when": "The API returned 5xx. Retryable."},
-    ],
-    "documents-proof": [
-        {"code": "DOCUMENT_NOT_FOUND", "when": "No stored document matches the supplied id."},
-        {"code": "PROOF_NOT_AVAILABLE", "when": "The document has no recorded hash (404). Not retried."},
-        {"code": "FORBIDDEN", "when": "The document belongs to another organization or another environment than the key's."},
-        {"code": "INVALID_API_KEY", "when": "The API key is malformed or revoked."},
-        {"code": "PROOF_SIGNING_UNAVAILABLE", "when": "The proof cannot be signed right now (503). Retryable."},
-        {"code": "INTERNAL_ERROR", "when": "The API returned 5xx. Retryable."},
-        {"code": "invalid_response", "when": "The API answered 2xx with a body that is not JSON. Never retried."},
-    ],
-    "documents-verify": _VERIFY_ERRORS,
-    "documents-verify-bytes": _VERIFY_ERRORS,
-    "documents-verify-file": [
-        {"code": "io_error", "when": "The file is missing, unreadable, or not a regular file (`Failed to read file: <path>: <reason>`). No request is sent."},
-        *_VERIFY_ERRORS,
-    ],
-    "render-to-file": [*_RENDER_ERRORS, _DOWNLOAD_FAILED],
+# The SDK codes a method can raise, by the function it reaches that raises them.
+# Every method with a route can also raise `network_error` and `timeout`.
+SDK_CODES_BY_CALL = {
+    "_require_project_mode": "PROJECT_REQUIRED_FOR_DOCUMENT",
+    "_request_json": "invalid_response",
+    "_fetch_bytes": "DOWNLOAD_FAILED",
+    "_PdfStreamContext": "DOWNLOAD_FAILED",
+    "_sha256_hex_of_file": "io_error",
+    "_open_part": "io_error",
 }
+
+# ParamsTable prose by param name; `PARAM_OVERRIDES` is by (method, param).
+PARAM_DOCS = {
+    "input": "Render input: the fields below.",
+    "id": "The `document_id` of the stored document.",
+    "options": "Optional thumbnail options: the fields below. Unset options take the API's defaults.",
+    "sha256": "SHA-256 of the PDF, 64 lowercase hex characters. Sent as given; the API validates it.",
+    "data": "The bytes of the PDF. Hashed locally with SHA-256, never uploaded.",
+    "path": "Path of the PDF. Read in chunks, hashed locally with SHA-256, never uploaded. "
+    "Regular files only.",
+    "client": "A `PoliPage` instance.",
+}
+PARAM_OVERRIDES = {
+    ("documents.get", "id"): "The `document_id` returned by a prior `render.document` call.",
+    ("documents.preview", "id"): "The `document_id` of the stored document to preview.",
+    ("documents.delete", "id"): "The `document_id` of the stored document to delete.",
+    ("documents.proof", "id"): "The `document_id` of the stored document. "
+    "A deleted or expired document is answered too.",
+    ("render_to_file", "path"): "Destination path. Parent directories are created automatically.",
+}
+
+RETURN_DOCS = {
+    "render.pdf": "the rendered PDF as raw bytes.",
+    "render.pdf_stream": "a context manager yielding `Iterator[bytes]` chunks of the PDF stream.",
+    "render.document": "a `DocumentDescriptor` whose `download_pdf()` fetches the bytes on demand.",
+    "render.preview": "a `DocumentPreviewResult` with `html` and `page_count`; nothing is stored.",
+    "documents.get": "a `DocumentDescriptor` refreshed with a new `presigned_pdf_url` "
+    "(15-minute TTL).",
+    "documents.preview": "a `DocumentPreviewResult` with `html` and `page_count`.",
+    "documents.thumbnails": "a list of `Thumbnail` objects in page order, base64-encoded.",
+    "documents.delete": "`None`. The PDF is purged; metadata is retained for audit. "
+    "An already-deleted document is not an error.",
+    "documents.proof": "a `DocumentProofResult`: the `proof` and the same payload signed as "
+    "a compact `jws`.",
+    "documents.verify": "a `VerifyResult`: the `matches`, newest first (empty when no document "
+    "has this hash).",
+    "documents.verify_bytes": "a `VerifyResult`, as `documents.verify`, for the SHA-256 of `data`.",
+    "documents.verify_file": "a `VerifyResult`, as `documents.verify`, for the SHA-256 of "
+    "the file.",
+    "auth.whoami": "an `Identity`: the key's `auth`, `key` and `org`.",
+    "render_to_file": "`None`. The PDF is streamed to disk at `path`.",
+}
+
+# Return types and signatures that name a private helper, as the caller sees them.
+PUBLIC_RETURNS = {"render.pdf_stream": "ContextManager[Iterator[bytes]]"}
+
+NAMESPACE_DOCS = {
+    "render": "render PDFs (in memory, streaming, or to a stored document), or preview the HTML.",
+    "documents": "fetch, preview, thumbnail, prove, verify or delete stored documents.",
+    "auth": "who the API key is.",
+}
+
+# The errors page's sections, by HTTP status; 500 and above is "Server".
+STATUS_SECTIONS = {
+    400: "Validation",
+    413: "Validation",
+    401: "Authentication",
+    403: "Permission",
+    404: "Not found",
+    410: "Not found",
+    429: "Rate and quota",
+}
+ERROR_SECTIONS = [
+    "SDK-internal",
+    "Validation",
+    "Authentication",
+    "Permission",
+    "Not found",
+    "Rate and quota",
+    "Server",
+    "Other",
+]
 
 
 # ----------------------------------------------------------------------------
@@ -231,13 +137,35 @@ METHOD_ERRORS: dict[str, list[dict[str, str]]] = {
 
 
 @dataclass(slots=True)
-class FunctionInfo:
+class Field:
     name: str
-    qualname: str
-    signature: str
-    docstring: str
-    params: list[dict[str, str | bool]] = field(default_factory=list)
-    returns: str = ""
+    type: str
+    required: bool
+    doc: str
+
+
+@dataclass(slots=True)
+class Method:
+    name: str
+    slug: str
+    namespace: str
+    func: ast.FunctionDef
+    owner: str
+    contract: dict[str, Any] | None
+    route: str = ""
+
+
+@dataclass(slots=True)
+class Sources:
+    """The parsed SDK: classes (and `fs` under `FS`) with their functions, and `types.py`."""
+
+    classes: dict[str, dict[str, ast.FunctionDef]]
+    typed_dicts: dict[str, list[Field]]
+    type_docs: dict[str, str]
+    surface: dict[str, Any]
+
+
+FS = "fs"
 
 
 def _parse_module(path: Path) -> ast.Module:
@@ -245,12 +173,12 @@ def _parse_module(path: Path) -> ast.Module:
 
 
 def _unparse(node: ast.AST | None) -> str:
-    if node is None:
-        return ""
-    try:
-        return ast.unparse(node)
-    except Exception:
-        return ""
+    return "" if node is None else ast.unparse(node)
+
+
+def _fold(name: str) -> str:
+    """One spelling of a name: `pdfStream` and `pdf_stream`, as the census compares them."""
+    return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
 def _format_signature(name: str, func: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
@@ -311,60 +239,243 @@ def _format_signature(name: str, func: ast.FunctionDef | ast.AsyncFunctionDef) -
     return sig
 
 
-def _docstring_first_line(doc: str) -> str:
-    doc = (doc or "").strip()
-    if not doc:
-        return "(no description)"
-    # First sentence, or first non-empty line — whichever is shorter.
-    first_para = doc.split("\n\n", 1)[0].strip().replace("\n", " ")
-    # Truncate at first sentence boundary if present.
-    m = re.search(r"\.(?:\s|$)", first_para)
-    if m:
-        return first_para[: m.end()].strip()
-    return first_para
-
-
-def _collect_functions(mod_path: Path) -> dict[str, dict[str, FunctionInfo]]:
-    """Return {class_or_module_qualname: {func_name: FunctionInfo}}.
-
-    Module-level functions key under '<module>'.
-    """
-    out: dict[str, dict[str, FunctionInfo]] = {}
-    module = _parse_module(mod_path)
-    out.setdefault("<module>", {})
-
-    for node in module.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            info = FunctionInfo(
-                name=node.name,
-                qualname=node.name,
-                signature=_format_signature(node.name, node),
-                docstring=ast.get_docstring(node) or "",
-            )
-            out["<module>"][node.name] = info
-        elif isinstance(node, ast.ClassDef):
-            bag: dict[str, FunctionInfo] = {}
-            for child in node.body:
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    if child.name.startswith("_") and child.name not in {"__init__"}:
-                        continue
-                    qual = f"{node.name}.{child.name}"
-                    bag[child.name] = FunctionInfo(
-                        name=child.name,
-                        qualname=qual,
-                        signature=_format_signature(child.name, child),
-                        docstring=ast.get_docstring(child) or "",
-                    )
-            out[node.name] = bag
-    return out
-
-
 def _collect_class_doc(mod_path: Path, class_name: str) -> str:
     tree = _parse_module(mod_path)
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and node.name == class_name:
             return ast.get_docstring(node) or ""
     return ""
+
+
+def _functions(body: list[ast.stmt]) -> dict[str, ast.FunctionDef]:
+    # The async forms are left out: the pages show the sync client.
+    return {node.name: node for node in body if isinstance(node, ast.FunctionDef)}
+
+
+def _attribute_docs(body: list[ast.stmt]) -> dict[str, str]:
+    """The docstring written under each assignment of a module or class body."""
+    docs: dict[str, str] = {}
+    for node, after in zip(body, [*body[1:], ast.Pass()], strict=True):
+        if isinstance(node, ast.AnnAssign):
+            target = node.target
+        elif isinstance(node, ast.Assign):
+            target = node.targets[0]
+        else:
+            continue
+        if (
+            isinstance(target, ast.Name)
+            and isinstance(after, ast.Expr)
+            and isinstance(after.value, ast.Constant)
+            and isinstance(after.value.value, str)
+        ):
+            docs[target.id] = " ".join(after.value.value.split())
+    return docs
+
+
+def _field(node: ast.AnnAssign, total: bool, docs: dict[str, str]) -> Field:
+    name = _unparse(node.target)
+    annotation = node.annotation
+    required = total
+    if isinstance(annotation, ast.Subscript) and _unparse(annotation.value) in {
+        "Required",
+        "NotRequired",
+    }:
+        required = _unparse(annotation.value) == "Required"
+        annotation = annotation.slice
+    return Field(name, _unparse(annotation), required, docs.get(name, ""))
+
+
+def _read_sources() -> Sources:
+    surface = json.loads((REPO_ROOT / "surface.map").read_text(encoding="utf-8"))
+    classes: dict[str, dict[str, ast.FunctionDef]] = {}
+    for file in surface["files"]:
+        for node in _parse_module(REPO_ROOT / file).body:
+            if isinstance(node, ast.ClassDef):
+                classes[node.name] = _functions(node.body)
+    classes[FS] = _functions(_parse_module(SRC_ROOT / "fs.py").body)
+
+    types = _parse_module(SRC_ROOT / "types.py").body
+    attribute_docs = _attribute_docs(types)
+    typed_dicts: dict[str, list[Field]] = {}
+    type_docs: dict[str, str] = {}
+    for node in types:
+        if isinstance(node, ast.ClassDef):
+            type_docs[node.name] = ast.get_docstring(node) or ""
+            if any(_unparse(base) == "TypedDict" for base in node.bases):
+                total = not any(k.arg == "total" for k in node.keywords)
+                docs = _attribute_docs(node.body)
+                typed_dicts[node.name] = [
+                    _field(child, total, docs)
+                    for child in node.body
+                    if isinstance(child, ast.AnnAssign)
+                ]
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    type_docs[target.id] = attribute_docs.get(target.id, "")
+    type_docs = {name: doc for name, doc in type_docs.items() if not name.startswith("_")}
+    return Sources(classes, typed_dicts, type_docs, surface)
+
+
+# ----------------------------------------------------------------------------
+# Contract
+# ----------------------------------------------------------------------------
+
+
+def _load_contract() -> dict[str, Any]:
+    path = os.environ.get("POLI_CONTRACT")
+    if path:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    commit = (REPO_ROOT / "api-contract.pin").read_text(encoding="utf-8").split()[0]
+    url = CONTRACT_URL.format(commit=commit)
+    attempt = 0
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                return json.loads(response.read())
+        except OSError as exc:
+            if attempt == 3:
+                raise SystemExit(f"extractor: cannot download {url}: {exc}") from exc
+        time.sleep(2**attempt)
+        attempt += 1
+
+
+def _reached(method: Method, sources: Sources) -> tuple[set[str], list[tuple[str, str]]]:
+    """What `method` calls, through the sync namespaces' public methods.
+
+    Returns the names called and the (class, function) pairs walked into.
+    """
+    called: set[str] = set()
+    walked: list[tuple[str, str]] = []
+    todo = [(method.owner, method.func)]
+    while todo:
+        owner, func = todo.pop(0)
+        for node in ast.walk(func):
+            if not isinstance(node, ast.Call):
+                continue
+            parts = _unparse(node.func).split(".")
+            called.add(parts[-1])
+            target = ""
+            if parts[:-1] == ["self"]:
+                target = owner
+            elif len(parts) == 3 and parts[0] == "client" and parts[1] in sources.surface["types"]:
+                target = sources.surface["types"][parts[1]][0]
+            found = sources.classes.get(target, {}).get(parts[-1])
+            if found is not None and (target, parts[-1]) not in walked:
+                walked.append((target, parts[-1]))
+                todo.append((target, found))
+    return called, walked
+
+
+def _methods(contract: dict[str, Any], sources: Sources) -> list[Method]:
+    """The contract's methods and local helpers, then the helpers of `fs.py`."""
+    listed = [(entry["method"], entry) for entry in contract["sdkMethods"]]
+    listed += [(name, None) for name in contract["localHelpers"]]
+    namespaces = list(sources.surface["types"])
+    methods: list[Method] = []
+    for contract_name, entry in listed:
+        namespace, _, wanted = contract_name.partition(".")
+        owner = sources.surface["types"].get(namespace, [""])[0]
+        functions = sources.classes.get(owner, {})
+        func = next(
+            (f for f in functions if not f.startswith("_") and _fold(f) == _fold(wanted)), None
+        )
+        if func is None:
+            raise SystemExit(f"extractor: the SDK has no method for {contract_name}")
+        methods.append(
+            Method(
+                name=f"{namespace}.{func}",
+                # The page name `check-consumer.py docs` expects.
+                slug=re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", contract_name)
+                .replace(".", "-")
+                .lower(),
+                namespace=namespace,
+                func=functions[func],
+                owner=owner,
+                contract=entry,
+                route=entry["route"] if entry else "",
+            )
+        )
+    methods.sort(key=lambda m: namespaces.index(m.namespace))
+    methods += [
+        Method(
+            name=name,
+            slug=name.replace("_", "-"),
+            namespace=FS,
+            func=func,
+            owner=FS,
+            contract=None,
+        )
+        for name, func in sources.classes[FS].items()
+        if not name.startswith(("_", "async_"))
+    ]
+
+    # A helper has the route of the contract method it calls.
+    routes = {(m.owner, m.func.name): m.route for m in methods if m.contract}
+    for method in methods:
+        if not method.route:
+            _, walked = _reached(method, sources)
+            method.route = next((routes[pair] for pair in walked if pair in routes), "")
+        # Without one, the page would silently lose the API's codes.
+        if not method.route:
+            raise SystemExit(f"extractor: no route found for {method.name}")
+
+    called = set().union(*(_reached(method, sources)[0] for method in methods))
+    unused = [name for name in SDK_CODES_BY_CALL if name not in called]
+    if unused:
+        raise SystemExit(f"extractor: no method calls {', '.join(unused)} (SDK_CODES_BY_CALL)")
+    return methods
+
+
+def _code_docs() -> dict[str, str]:
+    """{code: docstring} of the constants of `error_codes.py`."""
+    body = _parse_module(SRC_ROOT / "error_codes.py").body
+    docs = _attribute_docs(body)
+    return {
+        node.value.value: docs.get(node.targets[0].id, "")
+        for node in body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+    }
+
+
+def _error_rows(codes: list[str], docs: dict[str, str]) -> list[dict[str, str]]:
+    missing = [code for code in codes if not docs.get(code)]
+    if missing:
+        raise SystemExit(
+            f"extractor: no docstring in error_codes.py for {', '.join(sorted(set(missing)))}"
+        )
+    return [{"code": code, "when": docs[code]} for code in codes]
+
+
+def _method_codes(method: Method, contract: dict[str, Any], sources: Sources) -> list[str]:
+    codes = [
+        row["code"]
+        for row in contract["errors"]
+        if f"{row['method']} {row['route']}" == method.route
+    ]
+    if method.route:
+        codes += ["network_error", "timeout"]
+    called, _ = _reached(method, sources)
+    codes += [code for name, code in SDK_CODES_BY_CALL.items() if name in called]
+    return list(dict.fromkeys(codes))
+
+
+def _sections(contract: dict[str, Any]) -> dict[str, list[str]]:
+    """The codes of the errors page, by section."""
+    api_codes = {**contract["policy"]["apiCodes"], **contract["reservedCodes"]}
+    sdk_codes = set(contract["policy"]["sdkErrors"]) - set(api_codes)
+    # Only the SDKs with cancellation raise `aborted`.
+    if "python" not in contract["policy"]["cancellationSdks"]:
+        sdk_codes.discard("aborted")
+    sections: dict[str, list[str]] = {name: [] for name in ERROR_SECTIONS}
+    sections["SDK-internal"] = sorted(sdk_codes)
+    for code, status in sorted(api_codes.items(), key=lambda item: (item[1], item[0])):
+        section = STATUS_SECTIONS.get(status, "Server" if status >= 500 else "Other")
+        sections[section].append(code)
+    return {name: codes for name, codes in sections.items() if codes}
 
 
 # ----------------------------------------------------------------------------
@@ -387,155 +498,128 @@ def _yaml_quote(s: str) -> str:
     return f'"{escaped}"'
 
 
-def _example_block(slug: str) -> str:
-    example_path = EXAMPLES_DIR / next(
-        (m["example"] for m in METHODS if m["slug"] == slug)
-    )
-    if not example_path.exists():
-        raise SystemExit(f"extractor: missing example file {example_path}")
-    body = example_path.read_text(encoding="utf-8").rstrip()
+def _docstring_first_line(doc: str) -> str:
+    doc = (doc or "").strip()
+    if not doc:
+        return "(no description)"
+    # First sentence, or first non-empty line — whichever is shorter.
+    first_para = doc.split("\n\n", 1)[0].strip().replace("\n", " ")
+    # Truncate at first sentence boundary if present.
+    m = re.search(r"\.(?:\s|$)", first_para)
+    if m:
+        return first_para[: m.end()].strip()
+    return first_para
+
+
+def _example_block(method: Method) -> str:
+    """`examples/<namespace>_<func>.py`, else the first example that calls the method."""
+    path = EXAMPLES_DIR / f"{method.name.replace('.', '_')}.py"
+    if not path.exists():
+        call = f"{method.name}("
+        path = next(
+            (p for p in sorted(EXAMPLES_DIR.glob("*.py")) if call in p.read_text("utf-8")),
+            path,
+        )
+    if not path.exists():
+        raise SystemExit(f"extractor: no example calls {method.name} (expected {path})")
+    body = path.read_text(encoding="utf-8").rstrip()
     return f"```python\n{body}\n```"
 
 
-def _params_for_method(spec: dict[str, str], func_info: FunctionInfo) -> list[dict[str, object]]:
-    """Build the ParamsTable rows from the parsed signature.
+def _arguments(func: ast.FunctionDef) -> list[tuple[ast.arg, bool]]:
+    """(argument, required) of each parameter a caller passes."""
+    args = [*func.args.posonlyargs, *func.args.args]
+    defaults = len(func.args.defaults)
+    positional = [(arg, i < len(args) - defaults) for i, arg in enumerate(args)]
+    keyword = [
+        (arg, default is None)
+        for arg, default in zip(func.args.kwonlyargs, func.args.kw_defaults, strict=True)
+    ]
+    return [(arg, required) for arg, required in positional + keyword if arg.arg != "self"]
 
-    All public methods take simple, well-known shapes (`input: ...`,
-    `id: str`, `options: ...`). We hand-tune brief descriptions per slug
-    rather than trying to extract them from the docstring — keeps the
-    output stable across docstring rewordings.
+
+def _params_for_method(method: Method, sources: Sources) -> list[dict[str, object]]:
+    """One row per parameter, then one per field of a `TypedDict` parameter.
+
+    Fails when a contract param of the method is none of these.
     """
-    descriptions: dict[str, dict[str, str]] = {
-        "render-pdf": {"input": "Render input (`project`, `template`, `data`, plus optional `format`, `orientation`, `locale`, `metadata`, `idempotency_key`, `timeout`). The API renders the project's copy published in the key's environment."},
-        "render-pdf-stream": {"input": "Render input. Same shape as `render.pdf`."},
-        "render-document": {"input": "Render input. Same shape as `render.pdf`."},
-        "documents-get": {"id": "The `document_id` returned by a prior `render.document` call."},
-        "documents-preview": {"id": "The `document_id` of the stored document to preview."},
-        "documents-thumbnails": {
-            "id": "The `document_id` of the stored document.",
-            "options": "Optional thumbnail options — `width`, `format` (`jpeg`, `png` or `webp`), `quality`, `pages`. Unset options take the API's defaults.",
-        },
-        "documents-delete": {"id": "The `document_id` of the stored document to delete."},
-        "documents-proof": {"id": "The `document_id` of the stored document. A deleted or expired document is answered too."},
-        "documents-verify": {"sha256": "SHA-256 of the PDF, 64 lowercase hex characters. Sent as given; the API validates it."},
-        "documents-verify-bytes": {"data": "The bytes of the PDF. Hashed locally with SHA-256, never uploaded."},
-        "documents-verify-file": {"path": "Path of the PDF. Read in chunks, hashed locally with SHA-256, never uploaded. Regular files only."},
-        "render-to-file": {
-            "client": "A `PoliPage` instance.",
-            "input": "Render input. Same shape as `render.pdf`.",
-            "path": "Destination path. Parent directories are created automatically.",
-        },
-    }
-    field_desc = descriptions.get(spec["slug"], {})
-
-    sig = func_info.signature
-    # Re-parse signature parameters in a forgiving way; just grab names and
-    # annotations between the outer parens.
-    inside = sig[sig.index("(") + 1 : sig.rfind(")")]
+    contract_params = method.contract["params"] if method.contract else []
+    # The wire order and requiredness come first, then the SDK's own fields.
+    wire = {_fold(p["name"]): (i, p["required"]) for i, p in enumerate(contract_params)}
+    covered: set[str] = set()
     rows: list[dict[str, object]] = []
-    depth = 0
-    buf = ""
-    pieces: list[str] = []
-    for ch in inside:
-        if ch == "(" or ch == "[":
-            depth += 1
-        elif ch == ")" or ch == "]":
-            depth -= 1
-        if ch == "," and depth == 0:
-            pieces.append(buf.strip())
-            buf = ""
-        else:
-            buf += ch
-    if buf.strip():
-        pieces.append(buf.strip())
-
-    for piece in pieces:
-        if piece in {"*", "/"} or piece.startswith("*"):
-            continue
-        # Drop default values for the rendered type column.
-        head = piece.split("=", 1)[0].strip()
-        if ":" in head:
-            name, type_part = head.split(":", 1)
-            name = name.strip()
-            type_str = type_part.strip()
-        else:
-            name = head
-            type_str = "Any"
-        required = "=" not in piece and not name.startswith("**")
+    for arg, required in _arguments(method.func):
+        annotation = _unparse(arg.annotation) or "Any"
+        covered.add(_fold(arg.arg))
         rows.append({
-            "name": name,
-            "type": type_str,
+            "name": arg.arg,
+            "type": annotation,
             "required": required,
-            "description": field_desc.get(name, "(no description)"),
+            "description": PARAM_OVERRIDES.get(
+                (method.name, arg.arg), PARAM_DOCS.get(arg.arg, "(no description)")
+            ),
         })
+        for type_name in re.findall(r"\w+", annotation):
+            if type_name not in sources.typed_dicts:
+                continue
+            if type_name in sources.surface["params"]:
+                covered.add(_fold(sources.surface["params"][type_name]))
+            fields = sources.typed_dicts[type_name]
+            for item in sorted(fields, key=lambda f: wire.get(_fold(f.name), (len(wire),))[0]):
+                covered.add(_fold(item.name))
+                rows.append({
+                    "name": f"{arg.arg}.{item.name}",
+                    "type": item.type,
+                    "required": wire.get(_fold(item.name), (0, item.required))[1],
+                    "description": item.doc or "(no description)",
+                })
+
+    wanted = [p["name"] for p in contract_params]
+    if method.contract and method.namespace == "render":
+        wanted.append("idempotencyKey")
+    missing = [name for name in wanted if _fold(name) not in covered]
+    if missing:
+        raise SystemExit(f"extractor: {method.name} has no parameter for {', '.join(missing)}")
     return rows
 
 
-def _returns_for(slug: str, func_info: FunctionInfo) -> str:
-    sig = func_info.signature
-    if "->" not in sig:
+def _returns_for(method: Method) -> str:
+    ret = PUBLIC_RETURNS.get(method.name, _unparse(method.func.returns))
+    if not ret:
         return ""
-    ret = sig.split("->", 1)[1].strip()
-    # Some methods return private internal helpers (e.g. `_PdfStreamContext`)
-    # — present the user-facing protocol instead.
-    public_ret_overrides = {
-        "render-pdf-stream": "ContextManager[Iterator[bytes]]",
-    }
-    ret = public_ret_overrides.get(slug, ret)
-    descriptions = {
-        "render-pdf": "the rendered PDF as raw bytes.",
-        "render-pdf-stream": "a context manager yielding `Iterator[bytes]` chunks of the PDF stream.",
-        "render-document": "a `DocumentDescriptor` whose `download_pdf()` fetches the bytes on demand.",
-        "documents-get": "a `DocumentDescriptor` refreshed with a new `presigned_pdf_url` (15-minute TTL).",
-        "documents-preview": "a `DocumentPreviewResult` with `html` and `page_count`.",
-        "documents-thumbnails": "a list of `Thumbnail` objects in page order, base64-encoded.",
-        "documents-delete": "`None`. The PDF is purged; metadata is retained for audit.",
-        "documents-proof": "a `DocumentProofResult`: the `proof` and the same payload signed as a compact `jws`.",
-        "documents-verify": "a `VerifyResult`: the `matches`, newest first (empty when no document has this hash).",
-        "documents-verify-bytes": "a `VerifyResult`, as `documents.verify`, for the SHA-256 of `data`.",
-        "documents-verify-file": "a `VerifyResult`, as `documents.verify`, for the SHA-256 of the file.",
-        "render-to-file": "`None`. The PDF is streamed to disk at `path`.",
-    }
-    return f"`{ret}` — {descriptions.get(slug, '')}"
+    description = RETURN_DOCS.get(method.name)
+    return f"`{ret}` — {description}" if description else f"`{ret}`"
 
 
-def _method_mdx(spec: dict[str, str], func_info: FunctionInfo) -> str:
-    name = spec["name"]
-    desc = _docstring_first_line(func_info.docstring) or f"{name} method."
+def _signature(method: Method) -> str:
+    """The card's signature, under the method's public name (`render.pdf`)."""
+    signature = _format_signature(method.name, method.func)
+    if method.name in PUBLIC_RETURNS:
+        signature = f"{signature.split(' -> ')[0]} -> {PUBLIC_RETURNS[method.name]}"
+    return signature
+
+
+def _method_mdx(method: Method, contract: dict[str, Any], sources: Sources,
+                code_docs: dict[str, str]) -> str:
+    name = method.name
+    docstring = (ast.get_docstring(method.func) or "").strip()
+    desc = _docstring_first_line(docstring)
     # Strip trailing period for description (matches sdk-node house style).
-    if desc.endswith("."):
-        desc_clean = desc[:-1]
-    else:
-        desc_clean = desc
+    desc_clean = desc.removesuffix(".")
     # Cap description at 155 chars to satisfy the page-shape lint.
     if len(desc_clean) > 150:
         desc_clean = desc_clean[:147].rstrip() + "..."
 
-    signature_for_card = f"{name}{func_info.signature[len(func_info.name):]}"
-    # Some methods return private internal helpers; rewrite the rendered
-    # signature card to the user-facing protocol so docs reflect intent.
-    sig_card_overrides = {
-        "render-pdf-stream": (
-            "render.pdf_stream(input: RenderInput) -> ContextManager[Iterator[bytes]]"
-        ),
-    }
-    signature_for_card = sig_card_overrides.get(spec["slug"], signature_for_card)
-    # The MethodSignature card shows the canonical name (e.g. `render.pdf`)
-    # rather than the raw function name on the namespace class.
-    code = _mdx_escape_for_jsx_string(signature_for_card)
-
-    params = _params_for_method(spec, func_info)
-    params_json = json.dumps(params, separators=(",", ":"))
-
-    returns = _returns_for(spec["slug"], func_info)
-    errors_rows = METHOD_ERRORS.get(spec["slug"], [])
+    code = _mdx_escape_for_jsx_string(_signature(method))
+    params_json = json.dumps(_params_for_method(method, sources), separators=(",", ":"))
+    returns = _returns_for(method)
+    errors_rows = _error_rows(_method_codes(method, contract, sources), code_docs)
     errors_json = json.dumps(errors_rows, separators=(",", ":"))
 
-    example = _example_block(spec["slug"])
+    example = _example_block(method)
 
-    body_doc = func_info.docstring.strip()
     # Lede: first paragraph of docstring, fall back to the description.
-    lede = body_doc.split("\n\n", 1)[0].strip().replace("\n", " ") if body_doc else desc
+    lede = docstring.split("\n\n", 1)[0].strip().replace("\n", " ") if docstring else desc
 
     parts = [
         "---",
@@ -575,11 +659,20 @@ def _method_mdx(spec: dict[str, str], func_info: FunctionInfo) -> str:
     return "\n".join(parts)
 
 
-def _client_mdx(class_doc: str) -> str:
+def _client_mdx(class_doc: str, methods: list[Method]) -> str:
     lede = (
         class_doc.split("\n\n", 1)[0].strip().replace("\n", " ")
         if class_doc
         else "Poli Page client. Entry point for the namespaced render API."
+    )
+    # Each namespace links to its first method.
+    first: dict[str, str] = {}
+    for method in methods:
+        if method.namespace != FS:
+            first.setdefault(method.namespace, method.slug)
+    namespaces = "\n".join(
+        f"- [`{name}`](./methods/{slug}/) — {NAMESPACE_DOCS.get(name, '')}"
+        for name, slug in first.items()
     )
     return textwrap.dedent(
         """\
@@ -609,10 +702,9 @@ def _client_mdx(class_doc: str) -> str:
 
         ## Namespaces
 
-        The client exposes two namespaces:
+        The client exposes these namespaces:
 
-        - [`render`](./methods/render-pdf/) — render PDFs (in memory, streaming, or to a stored document).
-        - [`documents`](./methods/documents-get/) — fetch, preview, thumbnail, or delete stored documents.
+        __NAMESPACES__
 
         The standalone helpers [`render_to_file`](./methods/render-to-file/) and `async_render_to_file` live in `poli_page.fs`.
 
@@ -621,7 +713,7 @@ def _client_mdx(class_doc: str) -> str:
         - [Errors](../errors/)
         - [Runtime support](../runtime-support/)
         """
-    ).replace("__LEDE__", lede)
+    ).replace("__LEDE__", lede).replace("__NAMESPACES__", namespaces)
 
 
 def _types_mdx(type_docs: dict[str, str]) -> str:
@@ -646,7 +738,7 @@ def _types_mdx(type_docs: dict[str, str]) -> str:
         "```",
         "",
     ]
-    for name in PUBLIC_TYPES:
+    for name in type_docs:
         doc = type_docs.get(name, "").strip()
         first = doc.split("\n\n", 1)[0].replace("\n", " ").strip() if doc else ""
         lines.append(f"### `{name}`")
@@ -661,47 +753,23 @@ def _types_mdx(type_docs: dict[str, str]) -> str:
     return "\n".join(lines)
 
 
-def _errors_mdx() -> str:
-    return textwrap.dedent(
-        """\
-        ---
-        title: Errors
-        description: All error codes raised by PoliPageError, grouped by source.
-        ---
-
-        import ErrorTable from '@preset/components/ErrorTable.astro';
-
-        Every failure raised by the SDK is an instance of `PoliPageError` with a `code`. SDK-internal codes are lowercase; codes from the API are uppercase.
-
-        ## SDK-internal
-
-        <ErrorTable errors={[{"code":"invalid_options","when":"Constructor arguments are missing or malformed (`apiKey is required`)."},{"code":"network_error","when":"TCP/TLS-level failure reaching the API (`Network request failed`; the httpx exception is the `__cause__`). Retryable."},{"code":"timeout","when":"The request did not complete within `timeout` (`Request timed out after <ms>ms`). Retryable."},{"code":"DOWNLOAD_FAILED","when":"The S3 second-hop download failed: `Failed to download PDF: HTTP <status>` with the storage `status`, or `Failed to download PDF: network error` without one. Never retryable, whatever the storage status."},{"code":"io_error","when":"A file cannot be written (`render_to_file`: `Failed to write PDF: <path>: <reason>`) or read (`documents.verify_file`: `Failed to read file: <path>: <reason>`, also for a path that is not a regular file; no request is sent). The `OSError` is the `__cause__`. Never retryable."}]} />
-
-        ## Authentication
-
-        <ErrorTable errors={[{"code":"MISSING_API_KEY","when":"No API key in the request."},{"code":"INVALID_API_KEY","when":"The API key is malformed or revoked."}]} />
-
-        ## Organization state and permission
-
-        <ErrorTable errors={[{"code":"ORGANIZATION_PAYMENT_GRACE","when":"The organization has unpaid invoices: it is read-only and writes are refused."},{"code":"ORGANIZATION_CANCELLED","when":"The organization has been cancelled: read-only until purge."},{"code":"ORGANIZATION_PURGED","when":"The organization has been purged (410)."},{"code":"ORGANIZATION_MIGRATING","when":"The organization's storage is being migrated (503). Retryable."},{"code":"FORBIDDEN","when":"The document belongs to another organization or another environment than the key's."},{"code":"ENVIRONMENT_PROTECTED","when":"documents.delete in a protected environment by a key whose role is not owner or admin."},{"code":"THUMBNAILS_NOT_AVAILABLE","when":"documents.thumbnails on the Free tier."}]} />
-
-        ## Not found
-
-        <ErrorTable errors={[{"code":"NOT_FOUND","when":"Generic not found, for example a removed route."},{"code":"PROJECT_NOT_FOUND","when":"No project with this slug in the organization."},{"code":"PROJECT_NOT_IN_ENVIRONMENT","when":"The project was never published in the key's environment, or was removed from it."},{"code":"TEMPLATE_NOT_FOUND","when":"The template is not in the project's copy published in the key's environment."},{"code":"DOCUMENT_NOT_FOUND","when":"No stored document matches the supplied id."},{"code":"DOCUMENT_GONE","when":"The document was deleted, or is a sandbox document older than 30 days (410)."},{"code":"PROOF_NOT_AVAILABLE","when":"documents.proof on a document with no recorded hash (404). Not retried."}]} />
-
-        ## Validation
-
-        <ErrorTable errors={[{"code":"VALIDATION_ERROR","when":"The request body failed validation, for example thumbnail options out of bounds."},{"code":"MISSING_DATA","when":"Request body lacks the required `data` field."},{"code":"MISSING_TEMPLATE_SLUG","when":"Template slug is missing."},{"code":"PROJECT_REQUIRED_FOR_DOCUMENT","when":"Input without a `project` on a render method. Rejected locally before any HTTP call."},{"code":"TEMPLATE_ERROR","when":"The engine rejected the template or its data."},{"code":"TEMPLATE_UNSAFE","when":"The template, a partial or an SVG asset holds an injection attempt (400); `detail` names it. Not retried: fix the template."},{"code":"EMPTY_DOCUMENT","when":"The render produced zero pages."},{"code":"ENVIRONMENT_MISMATCH","when":"A caller named another environment than the key's. This SDK never sends one."},{"code":"RENDER_BODY_TOO_LARGE","when":"The request body is over the API's size limit (413)."},{"code":"DOCUMENT_TOO_LARGE","when":"The document exceeds an engine cap (413)."}]} />
-
-        ## Rate and quota
-
-        <ErrorTable errors={[{"code":"RATE_LIMIT_EXCEEDED","when":"Per-key render rate limit reached. Retryable."},{"code":"QUOTA_EXCEEDED","when":"Monthly quota reached. Not retryable: it lasts until the monthly reset."},{"code":"OVERAGE_CAP_EXCEEDED","when":"Overage cap reached (paid tiers). Not retryable: it lasts until the monthly reset."}]} />
-
-        ## Server
-
-        <ErrorTable errors={[{"code":"INTERNAL_ERROR","when":"Unexpected server error, or an error answer whose body is not JSON (message `HTTP <status>`, real status kept). Retryable."},{"code":"STORAGE_ACCESS_DENIED","when":"The organization's own storage bucket refuses access (502). Not retryable: restore the bucket role, then call again."},{"code":"PUBLISH_IN_PROGRESS","when":"The project is being published into this environment (503 with `Retry-After`). Retryable."},{"code":"PROOF_SIGNING_UNAVAILABLE","when":"documents.proof cannot sign the proof right now (503). Retryable."},{"code":"RENDER_TIMEOUT","when":"The engine's time budget expired (504). Retryable."}]} />
-        """
-    )
+def _errors_mdx(sections: dict[str, list[str]], code_docs: dict[str, str]) -> str:
+    lines = [
+        "---",
+        "title: Errors",
+        "description: All error codes raised by PoliPageError, grouped by source.",
+        "---",
+        "",
+        "import ErrorTable from '@preset/components/ErrorTable.astro';",
+        "",
+        "Every failure raised by the SDK is an instance of `PoliPageError` with a `code`. "
+        "SDK-internal codes are lowercase; codes from the API are uppercase.",
+        "",
+    ]
+    for title, codes in sections.items():
+        rows = json.dumps(_error_rows(codes, code_docs), separators=(",", ":"))
+        lines += [f"## {title}", "", f"<ErrorTable errors={{{rows}}} />", ""]
+    return "\n".join(lines)
 
 
 def _runtime_support_mdx(version: str) -> str:
@@ -742,70 +810,36 @@ def _read_version() -> str:
 
 
 # ----------------------------------------------------------------------------
-# Type docstring collector
-# ----------------------------------------------------------------------------
-
-
-def _collect_type_docs() -> dict[str, str]:
-    """Pull docstrings for the public types from `types.py`.
-
-    Literal/TypeAlias entries (PageFormat, Orientation, …) don't have
-    docstrings — we use placeholder copy in those cases.
-    """
-    out: dict[str, str] = {}
-    types_mod = _parse_module(SRC_ROOT / "types.py")
-    for node in types_mod.body:
-        if isinstance(node, ast.ClassDef):
-            out[node.name] = ast.get_docstring(node) or ""
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            # Only catch top-level type aliases like `PageFormat = Literal[...]`.
-            out.setdefault(node.target.id, "")
-        elif isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    out.setdefault(target.id, "")
-    return out
-
-
-# ----------------------------------------------------------------------------
 # Entry point
 # ----------------------------------------------------------------------------
 
 
 def main() -> None:
     version = _read_version()
+    contract = _load_contract()
+    sources = _read_sources()
+    code_docs = _code_docs()
+    methods = _methods(contract, sources)
+    sections = _sections(contract)
+    client_doc = _collect_class_doc(SRC_ROOT / "_client.py", "PoliPage")
+
     # Reset the output directory (gitignored) on every run.
     if REFERENCE_OUT.exists():
         shutil.rmtree(REFERENCE_OUT)
     (REFERENCE_OUT / "methods").mkdir(parents=True, exist_ok=True)
 
-    # Parse the SDK source.
-    sync_funcs = _collect_functions(SRC_ROOT / "_render.py")
-    docs_funcs = _collect_functions(SRC_ROOT / "_documents.py")
-    fs_funcs = _collect_functions(SRC_ROOT / "fs.py")
-    client_doc = _collect_class_doc(SRC_ROOT / "_client.py", "PoliPage")
-    type_docs = _collect_type_docs()
-
-    # Build the client page.
-    (REFERENCE_OUT / "client.mdx").write_text(_client_mdx(client_doc), encoding="utf-8")
-
-    # Build one method page per entry in METHODS.
-    for spec in METHODS:
-        if "class" in spec:
-            bucket = sync_funcs if spec["class"] == "RenderSync" else docs_funcs
-            func_info = bucket.get(spec["class"], {}).get(spec["func"])
-        elif spec.get("module") == "fs":
-            func_info = fs_funcs["<module>"].get(spec["func"])
-        else:
-            func_info = None
-        if func_info is None:
-            raise SystemExit(f"extractor: could not resolve {spec['name']!r}")
-        mdx = _method_mdx(spec, func_info)
-        (REFERENCE_OUT / "methods" / f"{spec['slug']}.mdx").write_text(mdx, encoding="utf-8")
+    (REFERENCE_OUT / "client.mdx").write_text(
+        _client_mdx(client_doc, methods), encoding="utf-8"
+    )
+    for method in methods:
+        mdx = _method_mdx(method, contract, sources, code_docs)
+        (REFERENCE_OUT / "methods" / f"{method.slug}.mdx").write_text(mdx, encoding="utf-8")
 
     # Build the types / errors / runtime-support pages.
-    (REFERENCE_OUT / "types.mdx").write_text(_types_mdx(type_docs), encoding="utf-8")
-    (REFERENCE_OUT / "errors.mdx").write_text(_errors_mdx(), encoding="utf-8")
+    (REFERENCE_OUT / "types.mdx").write_text(_types_mdx(sources.type_docs), encoding="utf-8")
+    (REFERENCE_OUT / "errors.mdx").write_text(
+        _errors_mdx(sections, code_docs), encoding="utf-8"
+    )
     (REFERENCE_OUT / "runtime-support.mdx").write_text(
         _runtime_support_mdx(version), encoding="utf-8"
     )
@@ -817,13 +851,10 @@ def main() -> None:
         "extractedAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "extractorVersion": EXTRACTOR_VERSION,
         "client": {"name": "PoliPage", "kind": "class"},
-        "methods": [{"slug": m["slug"], "name": m["name"]} for m in METHODS],
-        "types": [{"slug": t.lower().replace("_", "-"), "name": t} for t in PUBLIC_TYPES],
-        "errors": sorted(
-            {row["code"] for rows in METHOD_ERRORS.values() for row in rows}
-        ),
+        "methods": [{"slug": m.slug, "name": m.name} for m in methods],
+        "types": [{"slug": t.lower().replace("_", "-"), "name": t} for t in sources.type_docs],
+        "errors": [{"code": c} for c in sorted(c for codes in sections.values() for c in codes)],
     }
-    meta["errors"] = [{"code": c} for c in meta["errors"]]
     (REFERENCE_OUT / "_meta.json").write_text(
         json.dumps(meta, indent=2) + "\n", encoding="utf-8"
     )
