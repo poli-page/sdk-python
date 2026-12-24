@@ -83,7 +83,8 @@ RETURN_DOCS = {
     "(15-minute TTL).",
     "documents.preview": "a `DocumentPreviewResult` with `html` and `page_count`.",
     "documents.thumbnails": "a list of `Thumbnail` objects in page order, base64-encoded.",
-    "documents.delete": "`None`. The PDF is purged; metadata is retained for audit.",
+    "documents.delete": "`None`. The PDF is purged; metadata is retained for audit. "
+    "An already-deleted document is not an error.",
     "documents.proof": "a `DocumentProofResult`: the `proof` and the same payload signed as "
     "a compact `jws`.",
     "documents.verify": "a `VerifyResult`: the `matches`, newest first (empty when no document "

@@ -58,19 +58,33 @@ inline or outdated snippet in the pages it lists.
 
 ## API reference site
 
-The reference at https://docs.poli.page/reference/sdk/python/ is built
-from docstrings by [`pdoc`](https://pdoc.dev/) and deployed via
-`.github/workflows/docs.yml` on every push to `main` and every published
-release. There are no hand-written pages — every section in the site
-comes from a docstring in `src/poli_page/`. To preview locally:
+The reference at https://docs.poli.page/reference/sdk/python/ is the
+`reference/` section of the docs site in `docs/`, deployed by
+`.github/workflows/docs.yml`. `scripts/extract-api/main.py` generates its
+pages, which are gitignored. The methods, params and error codes are those of
+the contract commit in `api-contract.pin`, mapped to the SDK by `surface.map`;
+signatures, types and most descriptions come from the source. The build fails
+on a contract method or param that the SDK lacks, on a method that no file of
+`examples/` calls, and on a code without a docstring in
+`src/poli_page/error_codes.py`. To preview locally:
 
 ```bash
-python -m pdoc poli_page --output-directory docs-site
-open docs-site/index.html
+cd docs
+npm ci
+npm run dev
 ```
 
-If your change touches the public API, eyeball the generated page for
-the modified module before merging.
+The extractor downloads the pinned `contract.json`; `POLI_CONTRACT` names a
+local file instead.
+
+`tests/test_contract.py` also generates the pages and runs the mirror's docs
+check (`check-consumer.py docs`) on them: every method has a page, an example
+and a mention in the README, every code is on the errors page, and a moved pin
+has a CHANGELOG "Unreleased" entry. The check reads the release tags, so the
+test clones this repository from GitHub when the checkout is shallow.
+
+If your change touches the public API, eyeball the generated pages before
+merging.
 
 ## Lockfile (`uv.lock`)
 
