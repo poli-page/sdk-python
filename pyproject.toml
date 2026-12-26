@@ -37,10 +37,16 @@ dev = [
     "mypy>=1.10",
     "build>=1",
     "twine>=5",
-    # The grammars the contract's census reads the SDK with, at the versions its
-    # census/requirements.txt pins.
+    # The grammars the contract's census imports (those of every SDK), at the versions
+    # its census/requirements.txt pins.
     "tree-sitter==0.23.2",
+    "tree-sitter-c-sharp==0.23.1",
+    "tree-sitter-go==0.23.4",
+    "tree-sitter-java==0.23.5",
+    "tree-sitter-php==0.23.11",
     "tree-sitter-python==0.23.6",
+    "tree-sitter-ruby==0.23.1",
+    "tree-sitter-rust==0.23.2",
     "tree-sitter-typescript==0.23.2",
 ]
 
