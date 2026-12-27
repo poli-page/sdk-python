@@ -87,14 +87,14 @@ echo "  Releasing ${bold}${NAME}@${VERSION}${reset} → ${bold}${TARGET}${reset}
 step "Pre-flight checks"
 
 current_branch=$(git rev-parse --abbrev-ref HEAD)
-if [[ "$current_branch" != "main" ]]; then
+if [[ "$current_branch" != "main" && "$current_branch" != release/* ]]; then
 	if [[ $DRY_RUN -eq 1 ]]; then
-		echo "  ${yellow}⚠${reset} not on main (currently on $current_branch) — allowed for --dry-run"
+		echo "  ${yellow}⚠${reset} not on main or release/X.Y (currently on $current_branch) — allowed for --dry-run"
 	else
-		fail "must be on main branch (currently on $current_branch)"
+		fail "must be on main or a release/X.Y branch (currently on $current_branch)"
 	fi
 else
-	ok "on main branch"
+	ok "on $current_branch"
 fi
 
 if ! git diff --quiet HEAD || ! git diff --cached --quiet HEAD; then
