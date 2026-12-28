@@ -18,7 +18,7 @@ def render_invoice() -> str:
         if err.code == error_codes.DOCUMENT_NOT_FOUND:
             return "404: no such document."
         if err.code == error_codes.DOCUMENT_GONE:
-            return "410: deleted, or a sandbox document past 30 days."
+            return "410: deleted, or an expired sandbox document."
         raise
     return "Invoice rendered."
 
