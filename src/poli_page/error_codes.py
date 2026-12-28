@@ -114,6 +114,10 @@ TEMPLATE_UNSAFE = "TEMPLATE_UNSAFE"
 """The template, a partial or an SVG asset holds an injection attempt (400); `detail` names it. Not
 retried: fix the template.
 """
+UNSUPPORTED_FEATURE = "UNSUPPORTED_FEATURE"
+"""The document uses something the renderer does not support (422); the error's message (the API's
+`detail`) names it. Not retried.
+"""
 EMPTY_DOCUMENT = "EMPTY_DOCUMENT"
 """The render produced zero pages."""
 RENDER_BODY_TOO_LARGE = "RENDER_BODY_TOO_LARGE"
