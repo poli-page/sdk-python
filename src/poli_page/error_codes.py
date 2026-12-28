@@ -93,7 +93,7 @@ TEMPLATE_NOT_FOUND = "TEMPLATE_NOT_FOUND"
 DOCUMENT_NOT_FOUND = "DOCUMENT_NOT_FOUND"
 """No stored document matches the supplied id."""
 DOCUMENT_GONE = "DOCUMENT_GONE"
-"""The document was deleted, or is a `sandbox` document older than 30 days (410)."""
+"""The document was deleted, or is a `sandbox` document that has expired (410)."""
 PROOF_NOT_AVAILABLE = "PROOF_NOT_AVAILABLE"
 """The document has no recorded hash (404). Not retried."""
 

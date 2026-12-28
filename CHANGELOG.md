@@ -50,6 +50,11 @@ a breaking change bumps the minor version.
 - **Breaking:** `error_codes.ABORTED` and `error_codes.UNKNOWN_ERROR`, which are not codes of
   the API contract. See [MIGRATION.md](MIGRATION.md).
 
+### Fixed
+
+- The docs and comments say that `sandbox` documents expire at most 7 days after
+  creation, not 30 days.
+
 ## [0.19.0] - 2026-12-05
 
 ### Added

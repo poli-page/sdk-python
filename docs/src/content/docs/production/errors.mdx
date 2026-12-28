@@ -43,7 +43,7 @@ Returned by the Poli Page API. Uppercase, snake-case. The SDK forwards the code 
   { code: 'PROJECT_NOT_FOUND', when: 'No project with this slug exists in the organization.', recovery: 'Check the `project` slug.' },
   { code: 'PROJECT_NOT_IN_ENVIRONMENT', when: 'The project was never published to the key\'s environment, or was removed from it.', recovery: 'Publish the project to the environment of the key you render with.' },
   { code: 'TEMPLATE_NOT_FOUND', when: 'The template is not in the project\'s copy published in the key\'s environment.', recovery: 'Check the `template` slug; publish the project again if the template is new.' },
-  { code: 'DOCUMENT_GONE', when: 'The document was deleted, or is a `sandbox` document older than 30 days.', recovery: 'Render it again.' },
+  { code: 'DOCUMENT_GONE', when: 'The document was deleted, or is a `sandbox` document that has expired.', recovery: 'Render it again.' },
   { code: 'VALIDATION_ERROR', when: 'The request body failed validation (for example thumbnail options out of bounds).', recovery: 'Inspect `err.message` for the failing field.' },
   { code: 'MISSING_DATA', when: 'The request body lacks a required `data` field.', recovery: 'Pass `data` (`{}` when the template needs none) on every render call.' },
   { code: 'TEMPLATE_UNSAFE', when: 'The template, a partial or an SVG asset holds script or another injection attempt (400). `err.message` (the API\'s `detail`) names the first construct found.', recovery: 'Not retried: fix the template.' },

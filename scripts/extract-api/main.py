@@ -334,7 +334,7 @@ def _load_contract() -> dict[str, Any]:
             with urllib.request.urlopen(url, timeout=30) as response:
                 return json.loads(response.read())
         except OSError as exc:
-            if attempt == 3:
+            if attempt == 6:
                 raise SystemExit(f"extractor: cannot download {url}: {exc}") from exc
         time.sleep(2**attempt)
         attempt += 1

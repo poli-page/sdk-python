@@ -828,8 +828,8 @@ _MIRROR_FILES = ("census/census.py", "census/queries/python.scm", "check-consume
 
 
 def _download(client: httpx.Client, url: str) -> bytes:
-    """The body of `url`. A transport error, a timeout or an error status is tried 4 times."""
-    for attempt in range(3):
+    """The body of `url`. A transport error, a timeout or an error status is tried 7 times."""
+    for attempt in range(6):
         try:
             return client.get(url).raise_for_status().content
         except httpx.HTTPError:
@@ -856,7 +856,7 @@ def mirror(tmp_path_factory: pytest.TempPathFactory) -> Path:
     [
         ([], None),
         ([429, 503, httpx.ReadTimeout], None),
-        ([500, 500, 500, 500], httpx.HTTPStatusError),
+        ([500] * 7, httpx.HTTPStatusError),
     ],
 )
 def test_census_download_retries_the_whole_request(
@@ -987,7 +987,7 @@ def _table(page: str, prop: str) -> list[dict[str, Any]]:
     [
         ([], True),
         ([429, 503, TimeoutError], True),
-        ([500, 500, 500, 500], False),
+        ([500] * 7, False),
     ],
 )
 def test_extractor_retries_the_contract_download(
