@@ -45,3 +45,10 @@ def test_the_version_is_ahead_of_the_last_release_while_changes_are_unreleased()
         assert Version(__version__) > released
     else:
         assert Version(__version__) == released
+
+
+def test_the_version_is_not_behind_the_pinned_contract() -> None:
+    # The release check refuses a version whose major.minor differs from the pinned contract's.
+    # It asks the contract repository for the tag; the pin's label is enough offline.
+    label = (REPO_ROOT / "api-contract.pin").read_text(encoding="utf-8").split()[1]
+    assert Version(__version__).release[:2] >= Version(label).release[:2]
