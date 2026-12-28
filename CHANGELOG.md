@@ -33,7 +33,7 @@ a breaking change bumps the minor version.
 
 ### Changed
 
-- `main` carries the version `0.29.0` before its release, so an install from a commit reports it.
+- `main` carries the version `0.31.0` before its release, so an install from a commit reports it.
 - A release that removes a public symbol of the last one without a breaking bump (a new major, or
   a new minor while on 0.x) is refused by `scripts/check-contract-version.sh`.
 - The SDK passes the API contract v0.31.0 (pinned in `api-contract.pin`). The
