@@ -20,6 +20,8 @@ a breaking change bumps the minor version.
 - Known API codes `ACCOUNT_DELETION_SCHEDULED` and `ORGANIZATION_DELETION_SCHEDULED` (401),
   `ENVIRONMENT_NOT_FOUND` (404), `STORAGE_ERROR` and `TEMPLATE_HTML_MISSING` (500, retried like
   any 5xx) in `poli_page.error_codes`.
+- Known API code `UNSUPPORTED_FEATURE` (422, not retried) in `poli_page.error_codes`: the document
+  uses something the renderer does not support, and the error's message names it.
 - `delete_after` and `storage` on `DocumentDescriptor` and `AsyncDocumentDescriptor`, from
   `render.document` and `documents.get`: `storage` is `"ephemeral"` or `"permanent"` (an unknown
   value is kept as is) and `delete_after` the ISO 8601 time an ephemeral document is deleted
@@ -34,7 +36,7 @@ a breaking change bumps the minor version.
 - `main` carries the version `0.29.0` before its release, so an install from a commit reports it.
 - A release that removes a public symbol of the last one without a breaking bump (a new major, or
   a new minor while on 0.x) is refused by `scripts/check-contract-version.sh`.
-- The SDK passes the API contract v0.29.0 (pinned in `api-contract.pin`). The
+- The SDK passes the API contract v0.31.0 (pinned in `api-contract.pin`). The
   `/v1/projects/:project/uploads`, `/v1/projects/:project/publish` and `/v1/render/draft` routes
   are not exposed by the SDK.
 - The contract test runs the contract's census: the public methods, params and error codes of

@@ -321,6 +321,13 @@ class TestClassify:
         assert err.is_auth_error()
         assert err.is_retryable() is False
 
+    def test_unsupported_feature_is_an_unprocessable_entity_and_is_not_retried(self) -> None:
+        code = error_codes.UNSUPPORTED_FEATURE
+        err = classify(status=422, code=code, message="msg", request_id="r")
+        assert type(err) is UnprocessableEntityError
+        assert err.code == "UNSUPPORTED_FEATURE"
+        assert err.is_retryable() is False
+
     def test_falls_back_to_api_status_error_for_unmapped_4xx(self) -> None:
         # 418 isn't in the explicit map; should still classify as a status error.
         err = classify(status=418, code="IM_A_TEAPOT", message="msg", request_id="r")
