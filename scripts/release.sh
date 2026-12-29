@@ -25,7 +25,7 @@
 # Before running, you must have manually:
 #   - bumped the version in src/poli_page/_version.py
 #   - moved the [Unreleased] CHANGELOG section to a real version heading
-#   - committed those changes to main
+#   - merged those changes to main through a pull request
 
 set -euo pipefail
 
