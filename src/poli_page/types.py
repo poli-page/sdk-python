@@ -96,8 +96,8 @@ class Diagnostic:
     """Something a render did silently, in `DocumentDescriptor.diagnostics`."""
 
     kind: str
-    """`clipped`, `missing-asset` or `dropped-font` today; an open set, returned as the API
-    sent it."""
+    """`clipped`, `missing-asset`, `dropped-font` or `missing-character` today; an open set,
+    returned as the API sent it."""
     message: str
     element_id: str | None
     """The id of the element, sent for `clipped`; `None` when not sent."""
