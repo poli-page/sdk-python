@@ -133,8 +133,9 @@ design. The only supported publishing path is `scripts/release.sh`.
 1. Check the version in `src/poli_page/_version.py` (`__version__ = "X.Y.Z"`):
    `main` already carries the next one.
 2. Move `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`.
-3. Commit `chore(release): X.Y.Z`.
-4. From a clean main branch, run:
+3. Open a pull request titled `chore(release): X.Y.Z` and merge it once CI is
+   green.
+4. From a clean, up-to-date main branch, run:
    ```bash
    ./scripts/release.sh             # full release to PyPI
    ./scripts/release.sh --dry-run   # everything except the actual publish
@@ -163,7 +164,7 @@ PyPI natively supports prereleases — `pip install` ignores them unless
 1. Bump `__version__` in `src/poli_page/_version.py` to e.g. `2.0.0rc1`.
 2. Move `[Unreleased]` entries under `[2.0.0rc1] - YYYY-MM-DD` in
    `CHANGELOG.md`.
-3. Commit, then run `./scripts/release.sh`. PyPI auto-detects the suffix
+3. Merge that through a pull request, pull `main`, then run `./scripts/release.sh`. PyPI auto-detects the suffix
    and ships it to the prerelease channel; stable installs are
    unaffected.
 4. Tag the commit locally and push: `git tag v2.0.0rc1 && git push origin v2.0.0rc1`.
