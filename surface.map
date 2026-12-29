@@ -1,11 +1,23 @@
 {
   "sdk": "python",
   "files": [
+    "src/poli_page/_async_client.py",
     "src/poli_page/_auth.py",
+    "src/poli_page/_client.py",
     "src/poli_page/_documents.py",
     "src/poli_page/_render.py",
     "src/poli_page/types.py"
   ],
+  "client": ["PoliPage", "AsyncPoliPage"],
+  "clientMembers": {
+    "aclose": "releases the async client's connections",
+    "base_url": "the configured API host",
+    "close": "releases the sync client's connections",
+    "max_retries": "the configured retry count",
+    "retry_delay": "the configured retry delay",
+    "timeout": "the configured per-attempt timeout",
+    "with_options": "copies the client with other options"
+  },
   "types": {
     "render": ["RenderSync", "RenderAsync"],
     "documents": ["DocumentsSync", "DocumentsAsync"],

@@ -57,6 +57,10 @@ from poli_page import (
     PoliPageError,
 )
 from poli_page._constants import (
+    DEFAULT_BASE_URL,
+    DEFAULT_MAX_RETRIES,
+    DEFAULT_RETRY_DELAY_SECONDS,
+    DEFAULT_TIMEOUT_SECONDS,
     MESSAGE_DOWNLOAD_FAILED,
     MESSAGE_DOWNLOAD_FAILED_NETWORK,
     MESSAGE_DOWNLOAD_FAILED_TIMEOUT,
@@ -72,6 +76,7 @@ from poli_page._constants import (
 )
 from poli_page.types import (
     AsyncDocumentDescriptor,
+    Diagnostic,
     DocumentDescriptor,
     DocumentPreviewResult,
     DocumentProofResult,
@@ -85,10 +90,10 @@ from poli_page.types import (
 )
 
 # ---------------------------------------------------------------------------
-# Contract format 4 (README of poli-page/api-contract)
+# Contract format 6 (README of poli-page/api-contract)
 # ---------------------------------------------------------------------------
 
-KNOWN_FORMAT_VERSION = 4
+KNOWN_FORMAT_VERSION = 6
 
 #: This SDK's name in `policy.cancellationSdks`.
 SDK_NAME = "python"
@@ -253,14 +258,25 @@ def _descriptor(value: DocumentDescriptor | AsyncDocumentDescriptor) -> dict[str
     """N-DESCRIPTOR, with the attributes under their wire names (§2 naming).
 
     A `None` `storage`, which the API never sends, is left out, and a `None` `deleteAfter`
-    with it.
+    with it. A `None` `diagnostics`, or `elementId` or `path` of an entry, is left out.
     """
     descriptor = _pick(value, DESCRIPTOR_FIELDS)
     if descriptor["storage"] is None:
         del descriptor["storage"]
         if descriptor["deleteAfter"] is None:
             del descriptor["deleteAfter"]
+    if value.diagnostics is not None:
+        descriptor["diagnostics"] = [_diagnostic(d) for d in value.diagnostics]
     return descriptor
+
+
+def _diagnostic(value: Diagnostic) -> dict[str, Any]:
+    out = {"kind": value.kind, "message": value.message}
+    if value.element_id is not None:
+        out["elementId"] = value.element_id
+    if value.path is not None:
+        out["path"] = value.path
+    return out
 
 
 def _bytes(data: bytes) -> dict[str, Any]:
@@ -605,7 +621,8 @@ class _Recorder:
     """The client options and hooks of one case run, and the events they record."""
 
     def __init__(self, case: Mapping[str, Any], origin: str) -> None:
-        options = cast(Mapping[str, Any], case["options"])
+        #: Absent: the client gets none of the three, so its defaults apply.
+        options = cast(Mapping[str, Any] | None, case.get("options"))
         self.api_key: str = case.get("apiKey", TEST_API_KEY)
         self.stop_after: int | None = case.get("stopAfterRetryEvents")
         self.events: list[dict[str, Any]] = []
@@ -616,12 +633,13 @@ class _Recorder:
         self.kwargs: dict[str, Any] = {
             "api_key": self.api_key,
             "base_url": origin,
-            "max_retries": options["maxRetries"],
-            "retry_delay": options["retryDelayMs"] / 1000,
-            "timeout": options["timeoutMs"] / 1000,
             "on_request": self.on_request,
             "on_retry": self.on_retry,
         }
+        if options is not None:
+            self.kwargs["max_retries"] = options["maxRetries"]
+            self.kwargs["retry_delay"] = options["retryDelayMs"] / 1000
+            self.kwargs["timeout"] = options["timeoutMs"] / 1000
 
     def start_call(self) -> None:
         """Start the call's clock, right before the method is invoked (monotonic)."""
@@ -728,6 +746,11 @@ def _describe_requests(
                 item["json"] = json.loads(req.body)
             except ValueError:
                 item["json"] = f"body is not JSON: {req.body!r}"
+        if "headers" in want:
+            item["headers"] = {
+                name: _describe_header(name, req.headers.get(name.lower()), pattern)
+                for name, pattern in cast(dict[str, str], want["headers"]).items()
+            }
         if "minGapMsBefore" in want:
             # N-DURATION-MS: the measured gap is compared in integer milliseconds, so a
             # timer waking a fraction of a millisecond early is not a short wait.
@@ -736,6 +759,18 @@ def _describe_requests(
             item["minGapMsBefore"] = min_gap if gap_ms >= min_gap else f"only {gap_ms} ms"
         out.append(item)
     return out
+
+
+def _describe_header(name: str, value: str | None, pattern: str) -> str:
+    """`pattern` when the header matches it, else what was sent.
+
+    The contract's `User-Agent` expression accepts any SDK's name: this one's is checked too.
+    """
+    if value is None or not re.search(pattern, value):
+        return f"sent {value!r}"
+    if name.lower() == "user-agent" and not value.startswith(f"poli-page-sdk-{SDK_NAME}/"):
+        return f"sent {value!r}"
+    return pattern
 
 
 def _describe_events(
@@ -882,21 +917,6 @@ def test_census_download_retries_the_whole_request(
             with pytest.raises(raised):
                 _download(client, "https://mirror.test/census.py")
     assert left == []
-
-
-@pytest.mark.parametrize(
-    ("client", "close"),
-    [
-        (PoliPage(api_key="pp_test_census"), "close"),
-        (AsyncPoliPage(api_key="pp_test_census"), "aclose"),
-    ],
-)
-def test_clients_hold_nothing_the_census_does_not_read(client: object, close: str) -> None:
-    # `surface.map` does not name the client classes: this covers their own public names.
-    surface = json.loads((_REPO_ROOT / "surface.map").read_text(encoding="utf-8"))
-    options = {"base_url", "max_retries", "retry_delay", "timeout"}
-    public = {name for name in dir(client) if not name.startswith("_")}
-    assert public - options == {*surface["types"], close, "with_options"}
 
 
 # ---------------------------------------------------------------------------
@@ -1101,6 +1121,14 @@ else:
         # The error's own status is unchanged: an invalid_response keeps its 2xx.
         assert raised_as["invalid_response"].status == 200
 
+    def test_client_defaults_match() -> None:
+        assert POLICY["defaults"] == {
+            "baseUrl": DEFAULT_BASE_URL,
+            "maxRetries": DEFAULT_MAX_RETRIES,
+            "retryDelayMs": DEFAULT_RETRY_DELAY_SECONDS * 1000,
+            "timeoutMs": DEFAULT_TIMEOUT_SECONDS * 1000,
+        }
+
     def test_retry_policy_matches() -> None:
         assert set(NON_RETRYABLE_CODES) == set(cast(list[str], POLICY["nonRetryableCodes"]))
         assert POLICY["retryAfterClampMs"] == RETRY_AFTER_CAP_SECONDS * 1000
@@ -1119,7 +1147,7 @@ else:
 
     @pytest.mark.parametrize(("case", "flavor"), _params())
     def test_case(case: dict[str, Any], flavor: str, monkeypatch: pytest.MonkeyPatch) -> None:
-        # The client reads these only for an omitted option, and a case sets every option:
+        # The client reads these only for an omitted option, and the recorder passes both:
         # an environment that defines them must not change the outcome.
         monkeypatch.setenv("POLI_PAGE_API_KEY", "pp_sandbox_ffffffffffffffffffffffffffffffff")
         monkeypatch.setenv("POLI_PAGE_BASE_URL", "http://127.0.0.1:9")
@@ -1141,6 +1169,18 @@ else:
                 "DocumentsAsync",
                 ["DocumentsAsync: extra method documents.fake_method"],
                 id="a fake async method",
+            ),
+            pytest.param(
+                "_client.py",
+                "PoliPage",
+                ["PoliPage: extra client member fake_method"],
+                id="a fake client method",
+            ),
+            pytest.param(
+                "_async_client.py",
+                "AsyncPoliPage",
+                ["AsyncPoliPage: extra client member fake_method"],
+                id="a fake async client method",
             ),
         ],
     )
