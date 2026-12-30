@@ -88,7 +88,7 @@ RUNS = [
             _document(
                 "POST",
                 "/thumbnails",
-                {"thumbnails": {"width": 840, "format": "png", "pages": [1, 2]}},
+                {"thumbnails": {"shortSide": 840, "format": "png", "pages": [1, 2]}},
             ),
         ),
     ),

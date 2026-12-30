@@ -110,7 +110,7 @@ async def main() -> None:
         step(6, TOTAL_STEPS, "documents.thumbnails() — page images (Starter+ tier)")
         try:
             thumbs = await client.documents.thumbnails(
-                doc.document_id, {"width": 320, "format": "png"}
+                doc.document_id, {"short_side": 320, "format": "png"}
             )
         except PoliPageError as err:
             if err.code == "THUMBNAILS_NOT_AVAILABLE":

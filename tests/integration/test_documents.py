@@ -42,7 +42,9 @@ def test_documents_round_trip(client: PoliPage, test_project: str, test_template
     # 4. Thumbnails — tier-gated on the API side. Don't fail the round-trip
     # on Free; just skip the per-thumbnail assertion if the API says no.
     try:
-        thumbs = client.documents.thumbnails(created.document_id, {"width": 320, "format": "png"})
+        thumbs = client.documents.thumbnails(
+            created.document_id, {"short_side": 320, "format": "png"}
+        )
     except PoliPageError as err:
         if err.code != "THUMBNAILS_NOT_AVAILABLE":
             raise

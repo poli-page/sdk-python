@@ -121,7 +121,7 @@ with PoliPage(api_key=API_KEY, base_url=BASE_URL, on_retry=_on_retry) as client:
     # ─────────────────────────────────────────────────────────────────────
     step(6, TOTAL_STEPS, "documents.thumbnails() — page images (Starter+ tier)")
     try:
-        thumbs = client.documents.thumbnails(doc.document_id, {"width": 320, "format": "png"})
+        thumbs = client.documents.thumbnails(doc.document_id, {"short_side": 320, "format": "png"})
     except PoliPageError as err:
         if err.code == "THUMBNAILS_NOT_AVAILABLE":
             print(f"  {c.yellow('skipped')} — {err.code} (Starter+ feature, not on Free)")

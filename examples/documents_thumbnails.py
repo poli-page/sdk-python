@@ -6,7 +6,7 @@ client = PoliPage()
 
 thumbnails = client.documents.thumbnails(
     "doc_abc123",
-    {"width": 840, "format": "png", "pages": [1, 2]},
+    {"short_side": 840, "format": "png", "pages": [1, 2]},
 )
 
 # Each entry includes the image bytes base64-encoded.
