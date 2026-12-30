@@ -180,11 +180,13 @@ class ThumbnailOptions(TypedDict, total=False):
     """Options for `client.documents.thumbnails(id, options)` (spec §6.3).
 
     Every option is optional and an unset one is not sent; the API applies its
-    defaults (width 400, `jpeg`) and checks the bounds (400 `VALIDATION_ERROR`).
+    defaults (short side 400, `jpeg`) and checks the bounds (400 `VALIDATION_ERROR`).
     """
 
+    short_side: NotRequired[int]
+    """Short side of each page in pixels, whatever its orientation, 50-2000."""
     width: NotRequired[int]
-    """Thumbnail width in pixels, 50-2000."""
+    """Deprecated: use `short_side`. The API refuses both together."""
     format: NotRequired[Literal["jpeg", "webp", "png"]]
     """Image format; the API's default is `jpeg`."""
     quality: NotRequired[int]

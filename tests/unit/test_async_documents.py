@@ -157,10 +157,10 @@ class TestDocumentsThumbnails:
         )
         async with AsyncPoliPage(api_key="pp_sandbox_abc", base_url=TEST_BASE_URL) as client:
             thumbs = await client.documents.thumbnails(
-                "doc_abc123", {"width": 840, "format": "png"}
+                "doc_abc123", {"short_side": 840, "format": "png"}
             )
         body = json.loads(route.calls.last.request.read())
-        assert body == {"thumbnails": {"width": 840, "format": "png"}}
+        assert body == {"thumbnails": {"shortSide": 840, "format": "png"}}
         assert len(thumbs) == 1
         assert isinstance(thumbs[0], Thumbnail)
         assert thumbs[0].content_type == "image/png"

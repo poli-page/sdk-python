@@ -243,10 +243,10 @@ class TestDocumentsThumbnails:
         route = respx.post(f"{TEST_BASE_URL}/v1/documents/doc_abc123/thumbnails").mock(
             return_value=httpx.Response(200, json={"thumbnails": [SAMPLE_THUMBNAIL]})
         )
-        client.documents.thumbnails("doc_abc123", {"width": 840, "format": "png"})
+        client.documents.thumbnails("doc_abc123", {"short_side": 840, "format": "png"})
         assert route.calls.last.request.method == "POST"
         body = json.loads(route.calls.last.request.read())
-        assert body == {"thumbnails": {"width": 840, "format": "png"}}
+        assert body == {"thumbnails": {"shortSide": 840, "format": "png"}}
 
     @respx.mock
     def test_forwards_all_options_inside_wrap(self, client: PoliPage) -> None:
@@ -255,11 +255,11 @@ class TestDocumentsThumbnails:
         )
         client.documents.thumbnails(
             "doc_abc123",
-            {"width": 320, "format": "jpeg", "quality": 85, "pages": [1, 2, 3]},
+            {"short_side": 320, "format": "jpeg", "quality": 85, "pages": [1, 2, 3]},
         )
         body = json.loads(route.calls.last.request.read())
         assert body["thumbnails"] == {
-            "width": 320,
+            "shortSide": 320,
             "format": "jpeg",
             "quality": 85,
             "pages": [1, 2, 3],
@@ -297,10 +297,10 @@ class TestDocumentsThumbnails:
             return_value=httpx.Response(400, json={"error": "VALIDATION_ERROR"})
         )
         with pytest.raises(BadRequestError) as excinfo:
-            client.documents.thumbnails("doc_abc123", {"width": 5000, "quality": 0})
+            client.documents.thumbnails("doc_abc123", {"short_side": 5000, "quality": 0})
         assert excinfo.value.code == "VALIDATION_ERROR"
         assert json.loads(route.calls.last.request.read()) == {
-            "thumbnails": {"width": 5000, "quality": 0}
+            "thumbnails": {"shortSide": 5000, "quality": 0}
         }
 
     @respx.mock
@@ -310,9 +310,9 @@ class TestDocumentsThumbnails:
         )
         client.documents.thumbnails(
             "doc_abc123",
-            {"width": 100, "timeout": 5.0, "height": 9},  # type: ignore[typeddict-unknown-key]
+            {"short_side": 100, "timeout": 5.0, "height": 9},  # type: ignore[typeddict-unknown-key]
         )
-        assert json.loads(route.calls.last.request.read()) == {"thumbnails": {"width": 100}}
+        assert json.loads(route.calls.last.request.read()) == {"thumbnails": {"shortSide": 100}}
 
     @respx.mock
     def test_unwraps_response_and_returns_list(self, client: PoliPage) -> None:
@@ -322,7 +322,7 @@ class TestDocumentsThumbnails:
                 json={"thumbnails": [SAMPLE_THUMBNAIL, {**SAMPLE_THUMBNAIL, "page": 2}]},
             )
         )
-        thumbs = client.documents.thumbnails("doc_abc123", {"width": 840})
+        thumbs = client.documents.thumbnails("doc_abc123", {"short_side": 840})
         assert len(thumbs) == 2
         assert isinstance(thumbs[0], Thumbnail)
         assert thumbs[0].page == 1
@@ -337,7 +337,7 @@ class TestDocumentsThumbnails:
         route = respx.post(f"{TEST_BASE_URL}/v1/documents/doc%2Fwith%2Fslashes/thumbnails").mock(
             return_value=httpx.Response(200, json={"thumbnails": []})
         )
-        client.documents.thumbnails("doc/with/slashes", {"width": 100})
+        client.documents.thumbnails("doc/with/slashes", {"short_side": 100})
         assert route.called
 
     @respx.mock
@@ -345,7 +345,7 @@ class TestDocumentsThumbnails:
         route = respx.post(f"{TEST_BASE_URL}/v1/documents/doc_abc123/thumbnails").mock(
             return_value=httpx.Response(200, json={"thumbnails": []})
         )
-        client.documents.thumbnails("doc_abc123", {"width": 100})
+        client.documents.thumbnails("doc_abc123", {"short_side": 100})
         # POST is state-mutating: auto-generated UUID4 idempotency key.
         idem = route.calls.last.request.headers["Idempotency-Key"]
         assert len(idem) == 36

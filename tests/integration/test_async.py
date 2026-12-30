@@ -82,7 +82,7 @@ async def test_async_documents_round_trip(
 
         try:
             thumbs = await client.documents.thumbnails(
-                created.document_id, {"width": 320, "format": "png"}
+                created.document_id, {"short_side": 320, "format": "png"}
             )
         except PoliPageError as err:
             if err.code != "THUMBNAILS_NOT_AVAILABLE":

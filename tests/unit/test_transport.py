@@ -345,7 +345,7 @@ class TestWireFields:
         }
 
     def test_thumbnail_body_has_the_four_option_fields(self) -> None:
-        assert set(THUMBNAIL_WIRE_FIELDS) == {"width", "format", "quality", "pages"}
+        assert set(THUMBNAIL_WIRE_FIELDS) == {"short_side", "width", "format", "quality", "pages"}
 
 
 class TestMaskApiKey:

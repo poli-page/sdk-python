@@ -44,7 +44,7 @@ RENDER_WIRE_FIELDS: tuple[str, ...] = (
     "orientation",
     "locale",
 )
-THUMBNAIL_WIRE_FIELDS: tuple[str, ...] = ("width", "format", "quality", "pages")
+THUMBNAIL_WIRE_FIELDS: tuple[str, ...] = ("short_side", "width", "format", "quality", "pages")
 
 
 # ---------------------------------------------------------------------------

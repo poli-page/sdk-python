@@ -197,7 +197,7 @@ fresh = client.documents.get(document_id)
 pdf = fresh.download_pdf()
 
 # 4. Generate thumbnails
-thumbs = client.documents.thumbnails(document_id, {"width": 320, "format": "png"})
+thumbs = client.documents.thumbnails(document_id, {"short_side": 320, "format": "png"})
 
 # 5. When done, soft-delete
 client.documents.delete(document_id)
