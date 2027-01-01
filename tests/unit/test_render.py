@@ -177,12 +177,20 @@ class TestRenderDocument:
                         {"kind": "clipped", "message": "Clipped.", "elementId": "total"},
                         {"kind": "missing-asset", "message": "No asset.", "path": "logo.png"},
                         {"kind": "dropped-font", "message": "No font.", "path": "brand.woff2"},
+                        {"kind": "missing-character", "message": "No glyph."},
+                        {"kind": "ignored-attribute", "message": "Attribute ignored."},
+                        {"kind": "ignored-style", "message": "Style ignored."},
                     ]
                 },
                 [
                     Diagnostic("clipped", "Clipped.", element_id="total", path=None),
                     Diagnostic("missing-asset", "No asset.", element_id=None, path="logo.png"),
                     Diagnostic("dropped-font", "No font.", element_id=None, path="brand.woff2"),
+                    Diagnostic("missing-character", "No glyph.", element_id=None, path=None),
+                    Diagnostic(
+                        "ignored-attribute", "Attribute ignored.", element_id=None, path=None
+                    ),
+                    Diagnostic("ignored-style", "Style ignored.", element_id=None, path=None),
                 ],
             ),
             # The kind is an open set: an unknown one is kept, never dropped or refused.
