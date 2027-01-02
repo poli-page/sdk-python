@@ -38,7 +38,7 @@ a breaking change bumps the minor version.
 - `main` carries the version `0.33.0` before its release, so an install from a commit reports it.
 - A release that removes a public symbol of the last one without a breaking bump (a new major, or
   a new minor while on 0.x) is refused by `scripts/check-contract-version.sh`.
-- The SDK passes the API contract v0.33.0-dev.2 (pinned in `api-contract.pin`). The
+- The SDK passes the API contract v0.33.0-dev.3 (pinned in `api-contract.pin`). The
   `/v1/projects/:project/uploads`, `/v1/projects/:project/publish` and `/v1/render/draft` routes
   are not exposed by the SDK.
 - A diagnostic's `kind` may now be `missing-character`, `ignored-attribute` or `ignored-style`;

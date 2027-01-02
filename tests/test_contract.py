@@ -928,6 +928,7 @@ _DOCS_INPUTS = (
     "src",
     "scripts/extract-api",
     "examples",
+    "demo",
     "docs/src/content/docs",
     "surface.map",
     "api-contract.pin",
